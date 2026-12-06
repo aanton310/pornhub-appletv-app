@@ -28,6 +28,25 @@ targets:
         CODE_SIGN_IDENTITY: ""
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGNING_ALLOWED: "NO"
+  PornhubTVTests:
+    type: bundle.unit-test
+    platform: tvOS
+    sources:
+      - Tests
+    dependencies:
+      - target: PornhubTV
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        PRODUCT_BUNDLE_IDENTIFIER: com.appletv.pornhub.tests
+        SWIFT_VERSION: "5.0"
+        SDKROOT: appletvos
+        SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
+        TARGETED_DEVICE_FAMILY: "3"
+        TVOS_DEPLOYMENT_TARGET: "18.0"
+        CODE_SIGN_IDENTITY: ""
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
   PornhubTVUITests:
     type: bundle.ui-testing
     platform: tvOS
@@ -53,7 +72,9 @@ schemes:
     build:
       targets:
         PornhubTV: all
+        PornhubTVTests: [test]
         PornhubTVUITests: [test]
     test:
       targets:
+        - PornhubTVTests
         - PornhubTVUITests
