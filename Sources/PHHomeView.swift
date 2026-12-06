@@ -27,17 +27,11 @@ struct PHHomeView: View {
                 LazyVStack(alignment: .leading, spacing: 44) {
                     if isLoading && trending.isEmpty && recent.isEmpty {
                         VStack(spacing: 22) {
-                            HStack(spacing: 6) {
-                                Text("Porn")
-                                    .font(.largeTitle.weight(.heavy))
-                                    .foregroundStyle(.white)
-                                Text("hub")
-                                    .font(.largeTitle.weight(.heavy))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 4)
-                                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            }
+                            Image("PornhubLogo")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(height: 86)
+                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                             ProgressView().scaleEffect(1.4)
                             Text("Cargando Pornhub sin publicidad…")
                                 .font(.headline)
