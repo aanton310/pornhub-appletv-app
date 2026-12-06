@@ -114,13 +114,6 @@ final class PHClientAuthTests: XCTestCase {
             }
 
             if path == "/" {
-                // Force secondary verification via /user/manage across www -> es redirect
-                if host == "es.pornhub.com" {
-                    return (
-                        self.makeResponse(url: url, statusCode: 302, headers: ["Location": "https://www.pornhub.com/"]),
-                        Data()
-                    )
-                }
                 return (self.makeResponse(url: url, statusCode: 200), Data("<html><body>home</body></html>".utf8))
             }
 

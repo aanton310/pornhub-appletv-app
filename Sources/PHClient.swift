@@ -458,9 +458,15 @@ actor PHClient {
         guard let loginURL = URL(string: "https://\(preferredHost)/login") ?? URL(string: "https://www.pornhub.com/login") else {
             throw PHClientError.invalidURL
         }
+        let initialCookies = cookieHeaderString(from: cookieStorage)
         var loginReq = URLRequest(url: loginURL)
         loginReq.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
-        let (loginData, loginResp) = try await authSession.data(for: loginReq)
+        loginReq.setValue(initialCookies, forHTTPHeaderField: "Cookie")
+        let (loginData, loginResp) = try await authSession.data(
+            for: loginReq,
+            delegate: PHRedirectCookieDelegate(cookieHeader: initialCookies)
+        )
+        storeResponseCookies(loginResp, into: cookieStorage)
         let loginHTML = String(data: loginData, encoding: .utf8) ?? ""
         let resolvedHost = loginResp.url?.host ?? preferredHost
         preferredHost = resolvedHost
@@ -475,6 +481,7 @@ actor PHClient {
             throw PHClientError.invalidURL
         }
 
+        let authCookies = cookieHeaderString(from: cookieStorage)
         var postReq = URLRequest(url: authURL)
         postReq.httpMethod = "POST"
         postReq.setValue("https://\(resolvedHost)", forHTTPHeaderField: "Origin")
@@ -482,6 +489,7 @@ actor PHClient {
         postReq.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         postReq.setValue("application/json, text/javascript, */*; q=0.01", forHTTPHeaderField: "Accept")
         postReq.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        postReq.setValue(authCookies, forHTTPHeaderField: "Cookie")
 
         var items: [URLQueryItem] = [
             URLQueryItem(name: "email", value: trimmedEmail),
@@ -500,6 +508,7 @@ actor PHClient {
         postReq.httpBody = formEncodedBody(items)
 
         let (authData, authResp) = try await authSession.data(for: postReq)
+        storeResponseCookies(authResp, into: cookieStorage)
         guard let json = try? JSONSerialization.jsonObject(with: authData) as? [String: Any] else {
             let statusCode = (authResp as? HTTPURLResponse)?.statusCode ?? 0
             if statusCode == 403 || statusCode == 429 {
@@ -578,9 +587,12 @@ actor PHClient {
             URLQueryItem(name: "token", value: pending.csrfToken),
             URLQueryItem(name: "verification_code", value: code)
         ]
+        let authCookies = cookieHeaderString(from: pending.cookieStorage)
+        postReq.setValue(authCookies, forHTTPHeaderField: "Cookie")
         postReq.httpBody = formEncodedBody(items)
 
-        let (authData, _) = try await pending.authSession.data(for: postReq)
+        let (authData, authResp) = try await pending.authSession.data(for: postReq)
+        storeResponseCookies(authResp, into: pending.cookieStorage)
         guard let json = try? JSONSerialization.jsonObject(with: authData) as? [String: Any] else {
             throw PHClientError.networkFailure("Respuesta inesperada al verificar el código 2FA.")
         }
@@ -612,20 +624,19 @@ actor PHClient {
         if let redirectRaw = json["redirect"] as? String, !redirectRaw.isEmpty,
            let base = URL(string: "https://\(resolvedHost)/"),
            let redirectURL = URL(string: redirectRaw, relativeTo: base)?.absoluteURL {
+            let cookiesNow = cookieHeaderString(from: cookieStorage)
             var redirReq = URLRequest(url: redirectURL)
             redirReq.setValue("https://\(resolvedHost)/login", forHTTPHeaderField: "Referer")
-            _ = try? await authSession.data(for: redirReq)
+            redirReq.setValue(cookiesNow, forHTTPHeaderField: "Cookie")
+            if let (_, redirResp) = try? await authSession.data(
+                for: redirReq,
+                delegate: PHRedirectCookieDelegate(cookieHeader: cookiesNow)
+            ) {
+                storeResponseCookies(redirResp, into: cookieStorage)
+            }
         }
 
-        let storedCookies = cookieStorage.cookies ?? []
-        var cookieMap: [String: String] = [
-            "accessAgeDisclaimerPH": "1",
-            "age_verified": "1"
-        ]
-        for c in storedCookies where c.domain.lowercased().contains("pornhub") {
-            cookieMap[c.name] = c.value
-        }
-        let cookieHeader = cookieMap.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        let cookieHeader = cookieHeaderString(from: cookieStorage)
 
         let hintUsername = (json["username"] as? String)
             ?? (fallbackName.contains("@") ? fallbackName.split(separator: "@").first.map(String.init) : fallbackName)
@@ -813,9 +824,33 @@ actor PHClient {
         return false
     }
 
+    private func storeResponseCookies(_ response: URLResponse, into storage: HTTPCookieStorage) {
+        guard let http = response as? HTTPURLResponse, let url = http.url else { return }
+        var headerFields: [String: String] = [:]
+        for (k, v) in http.allHeaderFields {
+            if let ks = k as? String, let vs = v as? String {
+                headerFields[ks] = vs
+            }
+        }
+        for cookie in HTTPCookie.cookies(withResponseHeaderFields: headerFields, for: url) {
+            storage.setCookie(cookie)
+        }
+    }
+
+    private func cookieHeaderString(from storage: HTTPCookieStorage) -> String {
+        var cookieMap: [String: String] = [
+            "accessAgeDisclaimerPH": "1",
+            "age_verified": "1"
+        ]
+        for c in (storage.cookies ?? []) where c.domain.lowercased().contains("pornhub") {
+            cookieMap[c.name] = c.value
+        }
+        return cookieMap.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+    }
+
     private func formEncodedBody(_ items: [URLQueryItem]) -> Data? {
         var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._*")
+        allowed.insert(charactersIn: "-._* ")
         let encodedPairs = items.map { item -> String in
             let k = (item.name.addingPercentEncoding(withAllowedCharacters: allowed) ?? item.name)
                 .replacingOccurrences(of: " ", with: "+")
