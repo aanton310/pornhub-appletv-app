@@ -122,3 +122,12 @@ struct PHHistoryEntry: Identifiable, Codable, Hashable {
 
     var thumbnailURL: URL? { URL(string: thumbnailURLString) }
 }
+
+struct PHUserProfile: Codable, Equatable {
+    let username: String
+    let displayName: String
+    let profileURLString: String
+    let avatarURLString: String
+
+    var avatarURL: URL? { URL(string: avatarURLString) }
+}

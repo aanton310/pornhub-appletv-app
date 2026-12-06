@@ -17,8 +17,10 @@ final class PHFavoritesStore: ObservableObject {
     }
 
     func toggle(_ card: PHVideoCard) {
+        let nowFavorite: Bool
         if items.contains(where: { $0.vkey == card.vkey }) {
             items.removeAll { $0.vkey == card.vkey }
+            nowFavorite = false
         } else {
             items.removeAll { $0.vkey == card.vkey }
             let entry = PHFavoriteEntry(
@@ -30,7 +32,50 @@ final class PHFavoritesStore: ObservableObject {
                 addedAt: Date()
             )
             items.insert(entry, at: 0)
+            nowFavorite = true
         }
+        save()
+
+        if let cookie = PHSessionStore.shared.cookieHeader, !cookie.isEmpty {
+            Task {
+                try? await PHClient.shared.setRemoteFavorite(vkey: card.vkey, isFavorite: nowFavorite, cookieHeader: cookie)
+            }
+        }
+    }
+
+    func remove(vkey: String) {
+        guard items.contains(where: { $0.vkey == vkey }) else { return }
+        items.removeAll { $0.vkey == vkey }
+        save()
+        if let cookie = PHSessionStore.shared.cookieHeader, !cookie.isEmpty {
+            Task {
+                try? await PHClient.shared.setRemoteFavorite(vkey: vkey, isFavorite: false, cookieHeader: cookie)
+            }
+        }
+    }
+
+    func mergeRemote(_ remote: [PHVideoCard]) {
+        guard !remote.isEmpty else { return }
+        var seen = Set<String>()
+        var merged: [PHFavoriteEntry] = []
+        merged.reserveCapacity(items.count + remote.count)
+
+        for entry in items where seen.insert(entry.vkey).inserted {
+            merged.append(entry)
+        }
+        for card in remote where seen.insert(card.vkey).inserted {
+            merged.append(
+                PHFavoriteEntry(
+                    vkey: card.vkey,
+                    title: card.title,
+                    duration: card.duration,
+                    author: card.author,
+                    thumbnailURLString: card.thumbnailURL?.absoluteString ?? "",
+                    addedAt: Date()
+                )
+            )
+        }
+        items = merged
         save()
     }
 
@@ -41,7 +86,11 @@ final class PHFavoritesStore: ObservableObject {
             return
         }
         var seen = Set<String>()
-        items = decoded.filter { seen.insert($0.vkey).inserted }
+        let deduplicated = decoded.filter { seen.insert($0.vkey).inserted }
+        items = deduplicated
+        if deduplicated.count != decoded.count {
+            save()
+        }
     }
 
     private func save() {

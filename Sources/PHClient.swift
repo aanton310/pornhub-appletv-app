@@ -4,6 +4,9 @@ enum PHClientError: LocalizedError {
     case invalidURL
     case networkFailure(String)
     case noPlayableStream
+    case twoFactorRequired(String)
+    case captchaRequired
+    case unauthorizedSession
 
     var errorDescription: String? {
         switch self {
@@ -13,6 +16,12 @@ enum PHClientError: LocalizedError {
             return detail
         case .noPlayableStream:
             return "No se encontró un flujo de video compatible para Apple TV."
+        case .twoFactorRequired(let detail):
+            return detail
+        case .captchaRequired:
+            return "Pornhub solicitó una verificación reCAPTCHA adicional en tu red."
+        case .unauthorizedSession:
+            return "La sesión no es válida o expiró. Vuelve a iniciar sesión."
         }
     }
 }
@@ -136,15 +145,18 @@ actor PHClient {
             .flatMap { Int($0) }
             .map(formatSeconds) ?? ""
 
-        let thumbStr = firstCapture(in: html, pattern: #""image_url"\s*:\s*"([^"]+)""#)?
+        let thumbStr = (firstCapture(in: html, pattern: #""image_url"\s*:\s*"([^"]+)""#)?
             .replacingOccurrences(of: "\\/", with: "/")
-            ?? firstCapture(in: html, pattern: #"<meta\s+property="og:image"\s+content="([^"]+)""#)
+            ?? firstCapture(in: html, pattern: #"<meta\s+property="og:image"\s+content="([^"]+)""#))
+            .map(decodeHTML)
         let thumbnailURL = thumbStr.flatMap(URL.init(string:))
 
         let views = firstCapture(in: html, pattern: #"<li class="views">\s*<span>([^<]+)</span>"#)
             ?? firstCapture(in: html, pattern: #"<span class="count">([^<]+)</span>"#)
             ?? ""
-        let rating = firstCapture(in: html, pattern: #"<span class="percent">([^<]+)</span>"#) ?? ""
+        let rating = firstCapture(in: html, pattern: #"<span class="percent">([^<]+)</span>"#)
+            ?? firstCapture(in: html, pattern: #"<span class="voteCount">([^<]+)</span>"#)
+            ?? ""
 
         var streams = extractStreams(from: html)
         // Resolve MP4 JSON endpoints if no direct HLS streams were found
@@ -312,12 +324,13 @@ actor PHClient {
             let title = decodeHTML(rawTitle).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { continue }
 
-            let posterStr = firstCapture(in: slice, pattern: #"data-poster="([^"]+)""#)
+            let posterStr = (firstCapture(in: slice, pattern: #"data-poster="([^"]+)""#)
                 ?? firstCapture(in: slice, pattern: #"data-src="([^"]+)""#)
-                ?? firstCapture(in: slice, pattern: #"<img[^>]+src="(https?://[^"]+)""#)
+                ?? firstCapture(in: slice, pattern: #"<img[^>]+src="(https?://[^"]+)""#))
+                .map(decodeHTML)
             let thumbnailURL = posterStr.flatMap(URL.init(string:))
 
-            let previewStr = firstCapture(in: slice, pattern: #"data-webm="([^"]+)""#)
+            let previewStr = firstCapture(in: slice, pattern: #"data-webm="([^"]+)""#).map(decodeHTML)
             let previewURL = previewStr.flatMap(URL.init(string:))
 
             let duration = (firstCapture(in: slice, pattern: #"class="[^"]*\btime\b[^"]*"[^>]*>([^<]+)<"#)
@@ -354,6 +367,195 @@ actor PHClient {
         return cards
     }
 
+    // MARK: - Account Authentication & Remote Favorites Sync
+
+    func signIn(email: String, password: String, twoFactorCode: String = "") async throws -> (cookieHeader: String, profile: PHUserProfile) {
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedEmail.isEmpty, !password.isEmpty else {
+            throw PHClientError.networkFailure("Ingresa tu correo o usuario y contraseña.")
+        }
+
+        let authConfig = URLSessionConfiguration.ephemeral
+        authConfig.timeoutIntervalForRequest = 20
+        authConfig.httpCookieStorage = HTTPCookieStorage()
+        authConfig.httpCookieAcceptPolicy = .always
+        authConfig.httpAdditionalHeaders = [
+            "User-Agent": browserUA,
+            "Accept-Language": "es-ES,es;q=0.9,en;q=0.8"
+        ]
+        let authSession = URLSession(configuration: authConfig)
+
+        guard let loginURL = URL(string: "https://www.pornhub.com/login") else {
+            throw PHClientError.invalidURL
+        }
+        var loginReq = URLRequest(url: loginURL)
+        loginReq.setValue("accessAgeDisclaimerPH=1; age_verified=1", forHTTPHeaderField: "Cookie")
+        let (loginData, loginResp) = try await authSession.data(for: loginReq)
+        let loginHTML = String(data: loginData, encoding: .utf8) ?? ""
+        let resolvedHost = (loginResp.url?.host) ?? "www.pornhub.com"
+
+        guard let csrfToken = firstCapture(in: loginHTML, pattern: #"name="token"\s+value="([^"]+)""#) else {
+            throw PHClientError.networkFailure("No se pudo obtener el token de acceso de Pornhub.")
+        }
+        let redirectVal = firstCapture(in: loginHTML, pattern: #"class="js-redirect"[^>]*value="([^"]*)""#) ?? ""
+
+        guard let authURL = URL(string: "https://\(resolvedHost)/front/authenticate") else {
+            throw PHClientError.invalidURL
+        }
+
+        var postReq = URLRequest(url: authURL)
+        postReq.httpMethod = "POST"
+        postReq.setValue("https://\(resolvedHost)", forHTTPHeaderField: "Origin")
+        postReq.setValue("https://\(resolvedHost)/login", forHTTPHeaderField: "Referer")
+        postReq.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+        postReq.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+
+        var items: [URLQueryItem] = [
+            URLQueryItem(name: "email", value: trimmedEmail),
+            URLQueryItem(name: "password", value: password),
+            URLQueryItem(name: "token", value: csrfToken),
+            URLQueryItem(name: "redirect", value: redirectVal),
+            URLQueryItem(name: "from", value: "pc_login_modal_:login"),
+            URLQueryItem(name: "remember_me", value: "1")
+        ]
+        let trimmed2FA = twoFactorCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed2FA.isEmpty {
+            items.append(URLQueryItem(name: "two_step_verification_code", value: trimmed2FA))
+        }
+        var bodyComp = URLComponents()
+        bodyComp.queryItems = items
+        postReq.httpBody = bodyComp.percentEncodedQuery?.data(using: .utf8)
+
+        let (authData, _) = try await authSession.data(for: postReq)
+        guard let json = try? JSONSerialization.jsonObject(with: authData) as? [String: Any] else {
+            throw PHClientError.networkFailure("Respuesta inesperada del servidor de Pornhub.")
+        }
+
+        let successVal = String(describing: json["success"] ?? "0").lowercased()
+        let showCaptcha = (json["showCaptcha"] as? Bool) ?? (String(describing: json["showCaptcha"] ?? "") == "1")
+        let needs2FA = (json["twoFactorAuthentication"] as? Bool) ?? false
+        let message = decodeHTML(stripTags(json["message"] as? String ?? ""))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if needs2FA {
+            throw PHClientError.twoFactorRequired(message.isEmpty ? "Ingresa el código de verificación en 2 pasos (2FA)." : message)
+        }
+        if showCaptcha || message.lowercased().contains("captcha") {
+            throw PHClientError.captchaRequired
+        }
+        guard successVal == "1" || successVal == "true" else {
+            throw PHClientError.networkFailure(message.isEmpty ? "Credenciales no válidas." : message)
+        }
+
+        let cookies = authConfig.httpCookieStorage?.cookies(for: authURL) ?? authConfig.httpCookieStorage?.cookies ?? []
+        var cookieMap: [String: String] = [
+            "accessAgeDisclaimerPH": "1",
+            "age_verified": "1"
+        ]
+        for c in cookies {
+            cookieMap[c.name] = c.value
+        }
+        let cookieHeader = cookieMap.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        let profile = try await probeAuthenticatedUser(cookieHeader: cookieHeader)
+        return (cookieHeader, profile)
+    }
+
+    func probeAuthenticatedUser(cookieHeader: String) async throws -> PHUserProfile {
+        guard let url = URL(string: "https://www.pornhub.com/") else {
+            throw PHClientError.unauthorizedSession
+        }
+        var req = URLRequest(url: url)
+        req.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+        req.setValue("https://www.pornhub.com/", forHTTPHeaderField: "Referer")
+        req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw PHClientError.networkFailure("No se pudo verificar la sesión en Pornhub.")
+        }
+        let html = String(data: data, encoding: .utf8) ?? ""
+        let isLoggedIn = html.contains("loggedIn:  1") || html.contains("loggedIn: 1") || html.contains("\"loggedIn\":1") || html.contains("\"isLoggedIn\":1")
+
+        let username = firstCapture(in: html, pattern: #"href="/users/([^/"?]+)"#)
+            ?? firstCapture(in: html, pattern: #""username"\s*:\s*"([^"]+)""#)
+            ?? ""
+
+        guard isLoggedIn || !username.isEmpty else {
+            throw PHClientError.unauthorizedSession
+        }
+
+        let cleanUser = username.isEmpty ? "Usuario" : decodeHTML(username)
+        let avatar = firstCapture(in: html, pattern: #"class="[^"]*userAvatar[^"]*"[^>]*src="(https?://[^"]+)""#) ?? ""
+        return PHUserProfile(
+            username: cleanUser,
+            displayName: cleanUser,
+            profileURLString: "https://www.pornhub.com/users/\(cleanUser)",
+            avatarURLString: avatar
+        )
+    }
+
+    func fetchRemoteFavorites(username: String, cookieHeader: String) async throws -> [PHVideoCard] {
+        let safeUser = username.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? username
+        guard let url = URL(string: "https://www.pornhub.com/users/\(safeUser)/videos/favorites") else {
+            throw PHClientError.invalidURL
+        }
+        var req = URLRequest(url: url)
+        req.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+        req.setValue("https://www.pornhub.com/", forHTTPHeaderField: "Referer")
+        req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+
+        let (data, response) = try await session.data(for: req)
+        if let http = response as? HTTPURLResponse, http.statusCode == 401 || http.statusCode == 403 {
+            throw PHClientError.unauthorizedSession
+        }
+        let html = String(data: data, encoding: .utf8) ?? ""
+        return parseVideoCards(from: html)
+    }
+
+    func setRemoteFavorite(vkey: String, isFavorite: Bool, cookieHeader: String) async throws {
+        let safeKey = vkey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? vkey
+        guard let detailURL = URL(string: "https://www.pornhub.com/view_video.php?viewkey=\(safeKey)") else { return }
+        var detailReq = URLRequest(url: detailURL)
+        detailReq.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+        detailReq.setValue("https://www.pornhub.com/", forHTTPHeaderField: "Referer")
+        detailReq.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+
+        let (detailData, _) = try await session.data(for: detailReq)
+        let detailHTML = String(data: detailData, encoding: .utf8) ?? ""
+        guard let itemId = firstCapture(in: detailHTML, pattern: #""itemIdNum"\s*:\s*(\d+)"#),
+              let token = firstCapture(in: detailHTML, pattern: #"GS_LIKE_FAV\s*=\s*\{[^}]*"token"\s*:\s*"([^"]+)""#),
+              let favURL = URL(string: "https://www.pornhub.com/video/favourite") else {
+            return
+        }
+
+        var postReq = URLRequest(url: favURL)
+        postReq.httpMethod = "POST"
+        postReq.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+        postReq.setValue("https://www.pornhub.com", forHTTPHeaderField: "Origin")
+        postReq.setValue(detailURL.absoluteString, forHTTPHeaderField: "Referer")
+        postReq.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+        postReq.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        postReq.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+
+        var form = URLComponents()
+        form.queryItems = [
+            URLQueryItem(name: "id", value: itemId),
+            URLQueryItem(name: "token", value: token),
+            URLQueryItem(name: "toggle", value: isFavorite ? "1" : "0")
+        ]
+        postReq.httpBody = form.percentEncodedQuery?.data(using: .utf8)
+        _ = try? await session.data(for: postReq)
+    }
+
+    func signOutRemote(cookieHeader: String) async {
+        guard let url = URL(string: "https://www.pornhub.com/user/logout") else { return }
+        var req = URLRequest(url: url)
+        req.setValue(browserUA, forHTTPHeaderField: "User-Agent")
+        req.setValue("https://www.pornhub.com/", forHTTPHeaderField: "Referer")
+        req.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+        _ = try? await session.data(for: req)
+    }
+
     // MARK: - Networking & Helpers
 
     private func getString(url: URL, referer: String) async throws -> String {
@@ -366,6 +568,11 @@ actor PHClient {
         req.setValue(browserUA, forHTTPHeaderField: "User-Agent")
         req.setValue(referer, forHTTPHeaderField: "Referer")
         req.setValue("text/html,application/xhtml+xml,application/json,*/*", forHTTPHeaderField: "Accept")
+        if url.host?.contains("pornhub.com") == true,
+           let cookie = await MainActor.run(body: { PHSessionStore.shared.cookieHeader }),
+           !cookie.isEmpty {
+            req.setValue(cookie, forHTTPHeaderField: "Cookie")
+        }
         let (data, response) = try await session.data(for: req)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw PHClientError.networkFailure("Error HTTP \(http.statusCode) al conectar con Pornhub.")

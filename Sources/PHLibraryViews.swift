@@ -3,44 +3,85 @@ import SwiftUI
 struct PHFavoritesView: View {
     let onOpenVideo: (PHVideoCard) -> Void
     let onExploreCategories: () -> Void
+    let onGoAccount: () -> Void
 
     @ObservedObject private var favorites = PHFavoritesStore.shared
     @ObservedObject private var history = PHHistoryStore.shared
+    @ObservedObject private var session = PHSessionStore.shared
 
     private let columns = [
         GridItem(.adaptive(minimum: 340, maximum: 380), spacing: 36)
     ]
 
     var body: some View {
-        ZStack {
-            PHAmbientBackground()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    HStack(spacing: 16) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Favoritos (\(favorites.items.count))")
                             .font(.title2.weight(.bold))
-                        Spacer()
+                        if let profile = session.profile {
+                            Text("Cuenta conectada: \(profile.displayName)")
+                                .font(.caption)
+                                .foregroundStyle(.green)
+                        }
+                    }
+
+                    Spacer()
+
+                    if session.isSignedIn {
                         Button {
-                            onExploreCategories()
+                            Task { _ = await session.syncRemoteFavorites() }
                         } label: {
-                            Label("Explorar categorías", systemImage: "square.grid.2x2")
+                            if session.isSyncing {
+                                ProgressView()
+                            } else {
+                                Label("Sincronizar", systemImage: "arrow.triangle.2.circlepath")
+                            }
                         }
                         .buttonStyle(.bordered)
+                        .disabled(session.isSyncing)
+                    } else {
+                        Button {
+                            onGoAccount()
+                        } label: {
+                            Label("Iniciar sesión", systemImage: "person.crop.circle.badge.plus")
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
-                    .padding(.horizontal, 60)
-                    .focusSection()
 
-                    if favorites.items.isEmpty {
-                        VStack(spacing: 18) {
-                            Image(systemName: "heart.slash")
-                                .font(.system(size: 60))
-                                .foregroundStyle(.secondary)
-                            Text("Aún no tienes favoritos guardados")
-                                .font(.title3.weight(.semibold))
-                            Text("Abre cualquier video y presiona «Me gusta» para guardarlo aquí.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
+                    Button {
+                        onExploreCategories()
+                    } label: {
+                        Label("Explorar categorías", systemImage: "square.grid.2x2")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(.horizontal, 60)
+                .focusSection()
+
+                if favorites.items.isEmpty {
+                    VStack(spacing: 18) {
+                        Image(systemName: "heart.slash")
+                            .font(.system(size: 60))
+                            .foregroundStyle(.secondary)
+                        Text("Aún no tienes favoritos guardados")
+                            .font(.title3.weight(.semibold))
+                        Text("Abre cualquier video y pulsa «Me gusta» (o mantén presionado en cualquier tarjeta), o inicia sesión para traer tus favoritos de Pornhub.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 720)
+
+                        HStack(spacing: 18) {
+                            if !session.isSignedIn {
+                                Button {
+                                    onGoAccount()
+                                } label: {
+                                    Label("Iniciar sesión", systemImage: "person.crop.circle.badge.plus")
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
 
                             Button {
                                 onExploreCategories()
@@ -48,40 +89,52 @@ struct PHFavoritesView: View {
                                 Label("Explorar catálogo", systemImage: "square.grid.2x2.fill")
                             }
                             .buttonStyle(.borderedProminent)
-                            .padding(.top, 10)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 90)
-                    } else {
-                        LazyVGrid(columns: columns, spacing: 44) {
-                            ForEach(favorites.items) { fav in
-                                let card = PHVideoCard(
-                                    vkey: fav.vkey,
-                                    title: fav.title,
-                                    duration: fav.duration,
-                                    thumbnailURL: fav.thumbnailURL,
-                                    previewVideoURL: nil,
-                                    author: fav.author,
-                                    views: "",
-                                    rating: "",
-                                    isHD: true
+                        .padding(.top, 10)
+                        .focusSection()
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 80)
+                } else {
+                    LazyVGrid(columns: columns, spacing: 44) {
+                        ForEach(favorites.items) { fav in
+                            let card = PHVideoCard(
+                                vkey: fav.vkey,
+                                title: fav.title,
+                                duration: fav.duration,
+                                thumbnailURL: fav.thumbnailURL,
+                                previewVideoURL: nil,
+                                author: fav.author,
+                                views: "",
+                                rating: "",
+                                isHD: true
+                            )
+                            Button {
+                                onOpenVideo(card)
+                            } label: {
+                                PHVideoTile(
+                                    video: card,
+                                    watched: history.isWatched(vkey: card.vkey),
+                                    isFavorite: true
                                 )
-                                Button {
-                                    onOpenVideo(card)
+                            }
+                            .buttonStyle(.card)
+                            .contextMenu {
+                                Button(role: .destructive) {
+                                    favorites.remove(vkey: fav.vkey)
                                 } label: {
-                                    PHVideoTile(video: card, watched: history.isWatched(vkey: card.vkey))
+                                    Label("Quitar de Favoritos", systemImage: "heart.slash")
                                 }
-                                .buttonStyle(.card)
                             }
                         }
-                        .padding(.horizontal, 60)
                     }
+                    .padding(.horizontal, 60)
                 }
-                .padding(.top, 56)
-                .padding(.bottom, 90)
             }
-            .scrollClipDisabled()
+            .padding(.top, 52)
+            .padding(.bottom, 90)
         }
+        .scrollClipDisabled()
     }
 }
 
@@ -100,115 +153,107 @@ struct PHHistoryView: View {
     }()
 
     var body: some View {
-        ZStack {
-            PHAmbientBackground()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                HStack(spacing: 16) {
+                    Text("Historial (\(history.entries.count))")
+                        .font(.title2.weight(.bold))
+                    Spacer()
+                    if !history.entries.isEmpty {
+                        Button(role: .destructive) {
+                            confirmClear = true
+                        } label: {
+                            Label("Limpiar todo", systemImage: "trash")
+                        }
+                        .buttonStyle(.bordered)
+                    } else {
+                        Button {
+                            onGoHome()
+                        } label: {
+                            Label("Volver a Inicio", systemImage: "house.fill")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(.horizontal, 60)
+                .focusSection()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    HStack(spacing: 16) {
-                        Text("Historial (\(history.entries.count))")
-                            .font(.title2.weight(.bold))
-                        Spacer()
-                        if !history.entries.isEmpty {
-                            Button(role: .destructive) {
-                                confirmClear = true
-                            } label: {
-                                Label("Limpiar todo", systemImage: "trash")
+                if history.entries.isEmpty {
+                    VStack(spacing: 18) {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.system(size: 60))
+                            .foregroundStyle(.secondary)
+                        Text("Tu historial está vacío")
+                            .font(.title3.weight(.semibold))
+                        Text("Los videos que reproduzcas aparecerán aquí.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 90)
+                } else {
+                    LazyVStack(spacing: 16) {
+                        ForEach(history.entries) { entry in
+                            let card = PHVideoCard(
+                                vkey: entry.vkey,
+                                title: entry.title,
+                                duration: entry.duration,
+                                thumbnailURL: entry.thumbnailURL,
+                                previewVideoURL: nil,
+                                author: entry.author,
+                                views: "",
+                                rating: "",
+                                isHD: true
+                            )
+                            HStack(spacing: 16) {
+                                Button {
+                                    onOpenVideo(card)
+                                } label: {
+                                    HStack(spacing: 20) {
+                                        PHRemoteImage(url: entry.thumbnailURL) {
+                                            Color.white.opacity(0.08)
+                                        }
+                                        .frame(width: 200, height: 112)
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            Text(entry.title)
+                                                .font(.headline)
+                                                .lineLimit(2)
+                                            if !entry.author.isEmpty {
+                                                Text(entry.author)
+                                                    .font(.callout)
+                                                    .foregroundStyle(Color.accentColor)
+                                            }
+                                            Text("Visto \(formatter.localizedString(for: entry.watchedAt, relativeTo: Date()))")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "play.circle.fill")
+                                            .font(.title2)
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                    .padding(14)
+                                }
+                                .buttonStyle(.card)
+
+                                Button(role: .destructive) {
+                                    history.remove(entry)
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .buttonStyle(.bordered)
                             }
-                            .buttonStyle(.bordered)
-                        } else {
-                            Button {
-                                onGoHome()
-                            } label: {
-                                Label("Volver a Inicio", systemImage: "house.fill")
-                            }
-                            .buttonStyle(.bordered)
                         }
                     }
                     .padding(.horizontal, 60)
-                    .focusSection()
-
-                    if history.entries.isEmpty {
-                        VStack(spacing: 18) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.system(size: 60))
-                                .foregroundStyle(.secondary)
-                            Text("Tu historial está vacío")
-                                .font(.title3.weight(.semibold))
-                            Text("Los videos que reproduzcas aparecerán aquí.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 90)
-                    } else {
-                        LazyVStack(spacing: 16) {
-                            ForEach(history.entries) { entry in
-                                let card = PHVideoCard(
-                                    vkey: entry.vkey,
-                                    title: entry.title,
-                                    duration: entry.duration,
-                                    thumbnailURL: entry.thumbnailURL,
-                                    previewVideoURL: nil,
-                                    author: entry.author,
-                                    views: "",
-                                    rating: "",
-                                    isHD: true
-                                )
-                                HStack(spacing: 16) {
-                                    Button {
-                                        onOpenVideo(card)
-                                    } label: {
-                                        HStack(spacing: 20) {
-                                            AsyncImage(url: entry.thumbnailURL) { phase in
-                                                if case .success(let img) = phase {
-                                                    img.resizable().scaledToFill()
-                                                } else {
-                                                    Color.white.opacity(0.08)
-                                                }
-                                            }
-                                            .frame(width: 200, height: 112)
-                                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                                            VStack(alignment: .leading, spacing: 6) {
-                                                Text(entry.title)
-                                                    .font(.headline)
-                                                    .lineLimit(2)
-                                                if !entry.author.isEmpty {
-                                                    Text(entry.author)
-                                                        .font(.callout)
-                                                        .foregroundStyle(Color.accentColor)
-                                                }
-                                                Text("Visto \(formatter.localizedString(for: entry.watchedAt, relativeTo: Date()))")
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                            }
-                                            Spacer()
-                                            Image(systemName: "play.circle.fill")
-                                                .font(.title2)
-                                                .foregroundStyle(Color.accentColor)
-                                        }
-                                        .padding(14)
-                                    }
-                                    .buttonStyle(.card)
-
-                                    Button(role: .destructive) {
-                                        history.remove(entry)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 60)
-                    }
                 }
-                .padding(.top, 56)
-                .padding(.bottom, 90)
             }
-            .scrollClipDisabled()
+            .padding(.top, 52)
+            .padding(.bottom, 90)
         }
+        .scrollClipDisabled()
         .alert("¿Limpiar historial?", isPresented: $confirmClear) {
             Button("Cancelar", role: .cancel) {}
             Button("Limpiar", role: .destructive) {
@@ -223,7 +268,9 @@ struct PHVideoDetailView: View {
     let seedCard: PHVideoCard?
     let onPlayStream: (PHPlayableStream, PHVideoCard) -> Void
     let onOpenRelated: (PHVideoCard) -> Void
+    let onSelectTab: (PHTab) -> Void
 
+    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var favorites = PHFavoritesStore.shared
 
     @State private var detail: PHVideoDetail?
@@ -244,19 +291,25 @@ struct PHVideoDetailView: View {
             } else if let errorMessage, detail == nil && seedCard == nil {
                 VStack(spacing: 18) {
                     Text(errorMessage).font(.headline).foregroundStyle(.orange)
-                    Button("Reintentar") { Task { await loadDetail() } }
-                        .buttonStyle(.borderedProminent)
+                    HStack(spacing: 16) {
+                        Button("Volver") { dismiss() }
+                            .buttonStyle(.bordered)
+                        Button("Reintentar") { Task { await loadDetail() } }
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 36) {
+                    VStack(alignment: .leading, spacing: 34) {
+                        topNavigationBar
                         headerSection
                         if let related = detail?.related, !related.isEmpty {
                             relatedSection(related)
                         }
                     }
                     .padding(.horizontal, 60)
-                    .padding(.vertical, 52)
+                    .padding(.top, 36)
+                    .padding(.bottom, 72)
                 }
                 .scrollClipDisabled()
             }
@@ -264,6 +317,38 @@ struct PHVideoDetailView: View {
         .task(id: vkey) {
             await loadDetail()
         }
+    }
+
+    private var topNavigationBar: some View {
+        HStack(spacing: 14) {
+            Button {
+                dismiss()
+            } label: {
+                Label("Volver", systemImage: "chevron.left")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("detail_back_button")
+
+            Spacer()
+
+            HStack(spacing: 10) {
+                navShortcutButton("Inicio", icon: "house.fill", tab: .home)
+                navShortcutButton("Categorías", icon: "square.grid.2x2.fill", tab: .categories)
+                navShortcutButton("Favoritos", icon: "heart.fill", tab: .favorites)
+                navShortcutButton("Buscar", icon: "magnifyingglass", tab: .search)
+            }
+        }
+        .focusSection()
+    }
+
+    private func navShortcutButton(_ title: String, icon: String, tab: PHTab) -> some View {
+        Button {
+            dismiss()
+            onSelectTab(tab)
+        } label: {
+            Label(title, systemImage: icon)
+        }
+        .buttonStyle(.bordered)
     }
 
     private var headerSection: some View {
@@ -275,12 +360,8 @@ struct PHVideoDetailView: View {
         let isFav = favorites.contains(vkey: vkey)
 
         return HStack(alignment: .top, spacing: 44) {
-            AsyncImage(url: activeThumb) { phase in
-                if case .success(let img) = phase {
-                    img.resizable().scaledToFill()
-                } else {
-                    RoundedRectangle(cornerRadius: 18).fill(Color.white.opacity(0.08))
-                }
+            PHRemoteImage(url: activeThumb) {
+                RoundedRectangle(cornerRadius: 18).fill(Color.white.opacity(0.08))
             }
             .frame(width: 480, height: 270)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -350,7 +431,8 @@ struct PHVideoDetailView: View {
                             Label(isFav ? "En Favoritos" : "Me gusta", systemImage: isFav ? "heart.fill" : "heart")
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(isFav ? Color.accentColor : .white.opacity(0.16))
+                        .tint(isFav ? .pink : .white.opacity(0.16))
+                        .accessibilityIdentifier("detail_favorite_button")
                     }
                 }
                 .padding(.top, 8)
@@ -372,7 +454,10 @@ struct PHVideoDetailView: View {
                         Button {
                             onOpenRelated(card)
                         } label: {
-                            PHVideoTile(video: card)
+                            PHVideoTile(
+                                video: card,
+                                isFavorite: favorites.contains(vkey: card.vkey)
+                            )
                         }
                         .buttonStyle(.card)
                     }

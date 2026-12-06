@@ -4,6 +4,7 @@ struct PHCategoriesView: View {
     let onOpenVideo: (PHVideoCard) -> Void
 
     @ObservedObject private var history = PHHistoryStore.shared
+    @ObservedObject private var favorites = PHFavoritesStore.shared
 
     @State private var categories: [PHCategory] = []
     @State private var selectedCategory: PHCategory?
@@ -79,12 +80,24 @@ struct PHCategoriesView: View {
                 } else {
                     LazyVGrid(columns: columns, spacing: 44) {
                         ForEach(items) { video in
+                            let isFav = favorites.contains(vkey: video.vkey)
                             Button {
                                 onOpenVideo(video)
                             } label: {
-                                PHVideoTile(video: video, watched: history.isWatched(vkey: video.vkey))
+                                PHVideoTile(
+                                    video: video,
+                                    watched: history.isWatched(vkey: video.vkey),
+                                    isFavorite: isFav
+                                )
                             }
                             .buttonStyle(.card)
+                            .contextMenu {
+                                Button {
+                                    favorites.toggle(video)
+                                } label: {
+                                    Label(isFav ? "Quitar de Favoritos" : "Añadir a Favoritos", systemImage: isFav ? "heart.slash" : "heart.fill")
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal, 60)
@@ -171,6 +184,7 @@ struct PHSearchView: View {
     let onOpenVideo: (PHVideoCard) -> Void
 
     @ObservedObject private var history = PHHistoryStore.shared
+    @ObservedObject private var favorites = PHFavoritesStore.shared
     @AppStorage("ph_recent_searches_v1") private var recentSearchesData = Data()
 
     @State private var query = ""
@@ -278,13 +292,25 @@ struct PHSearchView: View {
 
                     LazyVGrid(columns: columns, spacing: 44) {
                         ForEach(results) { video in
+                            let isFav = favorites.contains(vkey: video.vkey)
                             Button {
                                 onOpenVideo(video)
                             } label: {
-                                PHVideoTile(video: video, watched: history.isWatched(vkey: video.vkey))
+                                PHVideoTile(
+                                    video: video,
+                                    watched: history.isWatched(vkey: video.vkey),
+                                    isFavorite: isFav
+                                )
                             }
                             .buttonStyle(.card)
                             .accessibilityIdentifier("search_result_card")
+                            .contextMenu {
+                                Button {
+                                    favorites.toggle(video)
+                                } label: {
+                                    Label(isFav ? "Quitar de Favoritos" : "Añadir a Favoritos", systemImage: isFav ? "heart.slash" : "heart.fill")
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal, 60)
