@@ -9,11 +9,215 @@ enum PHTab: Hashable {
     case account
 }
 
+// =========================================================================
+// CONFIGURACIÓN DE LA APLICACIÓN (EDITA SOLO ESTA SECCIÓN EN CADA APP)
+// =========================================================================
+private struct ConfiguracionBloqueo {
+    // 1. Escribe aquí a qué aplicación corresponde este código (ej. "JK Anime", "PelisPlus HD")
+    static let nombreAppOriginal = "Pornhub"
+
+    // 2. Contraseña de texto para desbloquear (distingue mayúsculas y minúsculas)
+    static let contrasenaCorrecta = "PBTV"
+}
+// =========================================================================
+
 @main
 struct PornhubTVApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var estaDesbloqueada = false
+    @State private var contrasenaIngresada = ""
+    @State private var errorContrasena = false
+
+    // Calcula automáticamente la primera y última letra del nombre original (ej. "Pornhub" -> "PB")
+    private var inicialesDisfraz: String {
+        let limpio = ConfiguracionBloqueo.nombreAppOriginal.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let primera = limpio.first, let ultima = limpio.last, limpio.count > 1 else {
+            return limpio.uppercased()
+        }
+        return "\(primera)\(ultima)".uppercased()
+    }
+
     var body: some Scene {
         WindowGroup {
-            PHRootTabContainer()
+            if estaDesbloqueada {
+                PHRootTabContainer()
+            } else {
+                PantallaBloqueoNativaView(
+                    iniciales: inicialesDisfraz,
+                    contrasenaIngresada: $contrasenaIngresada,
+                    errorContrasena: $errorContrasena,
+                    validarAction: verificarContrasena
+                )
+            }
+        }
+        // Vuelve a bloquearse al salir al menú principal o suspender el Apple TV
+        .onChange(of: scenePhase) { _, nuevaFase in
+            if nuevaFase == .background || nuevaFase == .inactive {
+                estaDesbloqueada = false
+                contrasenaIngresada = ""
+                errorContrasena = false
+            }
+        }
+    }
+
+    private func verificarContrasena() {
+        if contrasenaIngresada == ConfiguracionBloqueo.contrasenaCorrecta {
+            errorContrasena = false
+            estaDesbloqueada = true
+        } else {
+            errorContrasena = true
+            contrasenaIngresada = ""
+        }
+    }
+}
+
+// MARK: - Vista de Bloqueo con Teclado Nativo tvOS (Focus Engine)
+struct PantallaBloqueoNativaView: View {
+    let iniciales: String
+    @Binding var contrasenaIngresada: String
+    @Binding var errorContrasena: Bool
+    var validarAction: () -> Void
+
+    @State private var mayusculasActivas = false
+    @State private var modoSimbolos = false
+
+    // Distribución de filas estilo teclado nativo de tvOS
+    private var filasTeclado: [[String]] {
+        if modoSimbolos {
+            return [
+                ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
+                ["-", "/", ":", ";", "(", ")", "$", "&", "@", "\""],
+                [".", ",", "?", "!", "'", "_", "#", "%", "*", "+"]
+            ]
+        } else {
+            let base = [
+                ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
+                ["a", "s", "d", "f", "g", "h", "j", "k", "l", "ñ"],
+                ["z", "x", "c", "v", "b", "n", "m"]
+            ]
+            return mayusculasActivas
+                ? base.map { $0.map { $0.uppercased() } }
+                : base
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            // Fondo negro puro de tvOS
+            Color.black.ignoresSafeArea()
+
+            VStack(spacing: 32) {
+                // Encabezado discreto con las iniciales y el candado
+                VStack(spacing: 10) {
+                    Text(iniciales)
+                        .font(.caption.monospaced())
+                        .foregroundColor(Color.white.opacity(0.25))
+
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 40))
+                        .foregroundColor(.gray)
+                }
+
+                // Visor de puntos ocultos (muestra cuántos caracteres llevas sin revelar el texto)
+                HStack(spacing: 12) {
+                    if contrasenaIngresada.isEmpty {
+                        Text("Ingresa la contraseña")
+                            .font(.headline)
+                            .foregroundColor(Color.white.opacity(0.3))
+                    } else {
+                        ForEach(0..<contrasenaIngresada.count, id: \.self) { _ in
+                            Circle()
+                                .fill(Color.white)
+                                .frame(width: 14, height: 14)
+                        }
+                    }
+                }
+                .frame(height: 36)
+                .padding(.horizontal, 30)
+                .background(Color.white.opacity(0.08))
+                .cornerRadius(12)
+
+                if errorContrasena {
+                    Text("Contraseña incorrecta")
+                        .foregroundColor(.red)
+                        .font(.callout)
+                }
+
+                // Teclado interactivo 100% SwiftUI con botones nativos de tvOS
+                VStack(spacing: 14) {
+                    ForEach(filasTeclado, id: \.self) { fila in
+                        HStack(spacing: 14) {
+                            ForEach(fila, id: \.self) { tecla in
+                                Button {
+                                    errorContrasena = false
+                                    contrasenaIngresada.append(tecla)
+                                } label: {
+                                    Text(tecla)
+                                        .font(.title3.weight(.medium))
+                                        .frame(width: 58, height: 58)
+                                }
+                                .buttonStyle(.card)
+                            }
+                        }
+                    }
+
+                    // Fila de controles especiales nativos
+                    HStack(spacing: 16) {
+                        if !modoSimbolos {
+                            Button {
+                                mayusculasActivas.toggle()
+                            } label: {
+                                Image(systemName: mayusculasActivas ? "shift.fill" : "shift")
+                                    .frame(width: 80, height: 58)
+                            }
+                            .buttonStyle(.card)
+                            .accessibilityIdentifier("lock_shift_button")
+                        }
+
+                        Button {
+                            modoSimbolos.toggle()
+                        } label: {
+                            Text(modoSimbolos ? "ABC" : "123 / #")
+                                .font(.callout.bold())
+                                .frame(width: 110, height: 58)
+                        }
+                        .buttonStyle(.card)
+
+                        Button {
+                            errorContrasena = false
+                            contrasenaIngresada.append(" ")
+                        } label: {
+                            Text("Espacio")
+                                .font(.callout)
+                                .frame(width: 180, height: 58)
+                        }
+                        .buttonStyle(.card)
+
+                        Button {
+                            if !contrasenaIngresada.isEmpty {
+                                contrasenaIngresada.removeLast()
+                            }
+                        } label: {
+                            Image(systemName: "delete.left")
+                                .frame(width: 80, height: 58)
+                        }
+                        .buttonStyle(.card)
+
+                        Button {
+                            validarAction()
+                        } label: {
+                            Text("Entrar")
+                                .font(.callout.bold())
+                                .foregroundColor(.green)
+                                .frame(width: 130, height: 58)
+                        }
+                        .buttonStyle(.card)
+                        .accessibilityIdentifier("lock_enter_button")
+                    }
+                    .padding(.top, 6)
+                }
+            }
+            .padding()
         }
     }
 }

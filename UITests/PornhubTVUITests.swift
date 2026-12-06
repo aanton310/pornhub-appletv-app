@@ -13,9 +13,29 @@ final class PornhubTVUITests: XCTestCase {
     func testFullQAThumbnailsLoginFavoritesNavAndNativeSearch() throws {
         app.launch()
 
+        // 0. Lock screen: verify PB initials & native keyboard, unlock with "PBTV"
+        let shiftBtn = app.buttons["lock_shift_button"].firstMatch
+        XCTAssertTrue(shiftBtn.waitForExistence(timeout: 15), "Lock screen did not appear on launch")
+        XCTAssertTrue(app.staticTexts["PB"].exists, "Expected masked initials 'PB' on lock screen")
+        attachScreenshot(named: "00_Bloqueo_Inicial")
+
+        focusAndSelectButton(shiftBtn)
+        usleep(350_000)
+
+        for keyLabel in ["P", "B", "T", "V"] {
+            let keyBtn = app.buttons.matching(NSPredicate(format: "label == %@", keyLabel)).firstMatch
+            XCTAssertTrue(keyBtn.waitForExistence(timeout: 5), "Keyboard key '\(keyLabel)' not found")
+            focusAndSelectButton(keyBtn)
+            usleep(250_000)
+        }
+
+        let enterBtn = app.buttons["lock_enter_button"].firstMatch
+        XCTAssertTrue(enterBtn.exists, "Enter button not found on lock screen")
+        focusAndSelectButton(enterBtn)
+
         // 1. Inicio: verify hero & give PHRemoteImage time to download thumbnails with Referer
         let playHeroButton = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Reproducir ahora")).firstMatch
-        XCTAssertTrue(playHeroButton.waitForExistence(timeout: 25), "Home hero 'Reproducir ahora' did not appear")
+        XCTAssertTrue(playHeroButton.waitForExistence(timeout: 25), "Home hero 'Reproducir ahora' did not appear after unlock")
         sleep(4)
         attachScreenshot(named: "01_Inicio")
 
@@ -142,6 +162,36 @@ final class PornhubTVUITests: XCTestCase {
             remote.press(.left)
             usleep(220_000)
         }
+    }
+
+    private func focusAndSelectButton(_ target: XCUIElement) {
+        let focusedQuery = app.buttons.matching(NSPredicate(format: "hasFocus == 1"))
+        for _ in 0..<24 {
+            if target.hasFocus {
+                remote.press(.select)
+                return
+            }
+            let current = focusedQuery.firstMatch
+            guard current.exists else {
+                remote.press(.down)
+                usleep(200_000)
+                continue
+            }
+            let cf = current.frame
+            let tf = target.frame
+            let dx = tf.midX - cf.midX
+            let dy = tf.midY - cf.midY
+            if abs(dy) > 28 {
+                remote.press(dy > 0 ? .down : .up)
+            } else if abs(dx) > 20 {
+                remote.press(dx > 0 ? .right : .left)
+            } else {
+                remote.press(dx >= 0 ? .right : .left)
+            }
+            usleep(200_000)
+        }
+        XCTAssertTrue(target.hasFocus, "Failed to focus target button '\(target.label)'")
+        remote.press(.select)
     }
 
     private func attachScreenshot(named name: String) {
