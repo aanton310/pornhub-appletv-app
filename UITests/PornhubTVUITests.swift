@@ -104,7 +104,7 @@ final class PornhubTVUITests: XCTestCase {
         let detailBack = app.buttons["detail_back_button"].firstMatch
         let playStreamBtn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reproducir (")).firstMatch
         XCTAssertTrue(detailBack.waitForExistence(timeout: 15), "Top navigation bar 'Volver' missing in video detail")
-        XCTAssertTrue(playStreamBtn.waitForExistence(timeout: 25), "Playable HLS stream button missing in video detail")
+        XCTAssertTrue(playStreamBtn.waitForExistence(timeout: 35), "Playable HLS stream button missing in video detail")
         sleep(3)
         attachScreenshot(named: "07_Detalle_Video")
 

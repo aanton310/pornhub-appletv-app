@@ -64,15 +64,20 @@ actor PHClient {
 
     private let browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
     private let session: URLSession
+    private let protocolClasses: [AnyClass]
     private var preferredHost: String = "www.pornhub.com"
     private var pending2FA: PHPendingTwoFactor?
 
-    private init() {
+    init(protocolClasses: [AnyClass] = []) {
+        self.protocolClasses = protocolClasses
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 20
-        cfg.timeoutIntervalForResource = 40
+        cfg.timeoutIntervalForRequest = 30
+        cfg.timeoutIntervalForResource = 60
         cfg.httpCookieAcceptPolicy = .never
         cfg.httpShouldSetCookies = false
+        if !protocolClasses.isEmpty {
+            cfg.protocolClasses = protocolClasses + (cfg.protocolClasses ?? [])
+        }
         cfg.httpAdditionalHeaders = [
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
             "Accept-Language": "es-ES,es;q=0.9,en;q=0.8"
@@ -436,10 +441,14 @@ actor PHClient {
         }
 
         let authConfig = URLSessionConfiguration.ephemeral
-        authConfig.timeoutIntervalForRequest = 20
+        authConfig.timeoutIntervalForRequest = 30
+        authConfig.timeoutIntervalForResource = 60
         authConfig.httpCookieStorage = cookieStorage
         authConfig.httpCookieAcceptPolicy = .always
         authConfig.httpShouldSetCookies = true
+        if !protocolClasses.isEmpty {
+            authConfig.protocolClasses = protocolClasses + (authConfig.protocolClasses ?? [])
+        }
         authConfig.httpAdditionalHeaders = [
             "User-Agent": browserUA,
             "Accept-Language": "es-ES,es;q=0.9,en;q=0.8"
