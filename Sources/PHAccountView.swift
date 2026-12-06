@@ -190,6 +190,7 @@ struct PHAccountView: View {
                             twoFactorCode = ""
                             needs2FA = false
                             errorMessage = nil
+                            Task { await PHClient.shared.clearPendingAuth() }
                         }
                         .buttonStyle(.bordered)
                     }

@@ -50,12 +50,31 @@ final class PornhubTVUITests: XCTestCase {
         XCTAssertTrue(favHeader.waitForExistence(timeout: 10), "Favoritos header did not appear")
         attachScreenshot(named: "03_Favoritos_Inicial")
 
-        // 4. Cuenta / Login tab
+        // 4. Cuenta / Login tab (verify live /login -> CSRF -> /front/authenticate pipeline)
         moveToTabBarAndSelect(tabTitle: "Cuenta")
         let loginEmail = app.textFields["login_email_field"].firstMatch
         let loginPassword = app.secureTextFields["login_password_field"].firstMatch
+        let loginSubmit = app.buttons["login_submit_button"].firstMatch
         XCTAssertTrue(loginEmail.waitForExistence(timeout: 10), "Login email field did not appear")
         XCTAssertTrue(loginPassword.exists, "Login password field did not appear")
+
+        focusAndSelectButton(loginEmail)
+        usleep(400_000)
+        loginEmail.typeText("test_qa@example.com\n")
+        usleep(400_000)
+
+        focusAndSelectButton(loginPassword)
+        usleep(400_000)
+        loginPassword.typeText("TestPass+123!\n")
+        usleep(400_000)
+
+        focusAndSelectButton(loginSubmit)
+        sleep(4)
+        // Verify we received a valid parsed JSON auth response from pornhub.com (not token/unexpected format failure)
+        let unexpectedError = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Respuesta inesperada")).firstMatch
+        let tokenError = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "No se pudo obtener el token")).firstMatch
+        XCTAssertFalse(unexpectedError.exists, "Login should not hit unexpected server response format")
+        XCTAssertFalse(tokenError.exists, "Login should extract CSRF token cleanly from pornhub.com/login")
         attachScreenshot(named: "04_Cuenta_Login")
 
         // 5. Buscar (Native tvOS .searchable)
@@ -165,7 +184,7 @@ final class PornhubTVUITests: XCTestCase {
     }
 
     private func focusAndSelectButton(_ target: XCUIElement) {
-        let focusedQuery = app.buttons.matching(NSPredicate(format: "hasFocus == 1"))
+        let focusedQuery = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == 1"))
         for _ in 0..<24 {
             if target.hasFocus {
                 remote.press(.select)
