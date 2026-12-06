@@ -13,72 +13,61 @@ final class PornhubTVUITests: XCTestCase {
     func testFullNavigationNativeSearchAndDetailFlow() throws {
         app.launch()
 
-        // 1. Wait for Home live content
+        // 1. Wait for Home live content and hero image
         let playHeroButton = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Reproducir ahora")).firstMatch
         XCTAssertTrue(playHeroButton.waitForExistence(timeout: 25), "Home hero 'Reproducir ahora' did not appear")
+        sleep(2)
         attachScreenshot(named: "01_Inicio")
 
-        // 2. Move to top tab bar and visit Categorías
+        // 2. Navigate across top TabBar: Categorías -> Favoritos -> Historial -> Buscar
         moveToTabBarAndSelect(tabTitle: "Categorías")
-        let catHeader = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Tendencias")).firstMatch
-        _ = catHeader.waitForExistence(timeout: 15)
-        sleep(2)
+        sleep(3)
         attachScreenshot(named: "02_Categorias")
 
-        // 3. Visit Favoritos
         moveToTabBarAndSelect(tabTitle: "Favoritos")
         let favHeader = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Favoritos")).firstMatch
         XCTAssertTrue(favHeader.waitForExistence(timeout: 10), "Favoritos header did not appear")
         attachScreenshot(named: "03_Favoritos")
 
-        // 4. Visit Historial
         moveToTabBarAndSelect(tabTitle: "Historial")
         let histHeader = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Historial")).firstMatch
         XCTAssertTrue(histHeader.waitForExistence(timeout: 10), "Historial header did not appear")
         attachScreenshot(named: "04_Historial")
 
-        // 5. Visit Buscar (Native tvOS .searchable tab)
+        // 3. Buscar (Native tvOS .searchable)
         moveToTabBarAndSelect(tabTitle: "Buscar")
         sleep(2)
         attachScreenshot(named: "05_Buscar_Inicial")
 
-        // Verify native search field exists or quick suggestions work
+        // Confirm native tvOS search keyboard / search field is rendered
         let hasNativeSearchField = app.searchFields.firstMatch.waitForExistence(timeout: 8)
-        XCTAssertTrue(hasNativeSearchField || app.buttons["Latina"].exists, "Neither native searchField nor quick suggestion 'Latina' appeared in Buscar")
+        let quickLatina = app.buttons["quick_term_Latina"].firstMatch
+        XCTAssertTrue(hasNativeSearchField, "Native tvOS .searchable field did not appear in Buscar")
+        XCTAssertTrue(quickLatina.waitForExistence(timeout: 10), "Quick search term 'Latina' did not appear")
 
-        if app.buttons["Latina"].waitForExistence(timeout: 8) {
-            focusElementAndSelect(app.buttons["Latina"])
-        } else if hasNativeSearchField {
-            let field = app.searchFields.firstMatch
-            focusElementAndSelect(field)
-            field.typeText("Latina\n")
-        }
+        // Step down cleanly from Buscar tab -> native keyboard -> Relevancia -> quick_term_Latina
+        XCTAssertTrue(focusDownUntilFocused(quickLatina, maxSteps: 6), "Could not focus quick_term_Latina via Siri Remote")
+        remote.press(.select)
 
-        // Wait for live search results
+        // Wait for live search results from pornhub.com
         let resultsHeader = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Resultados para")).firstMatch
         XCTAssertTrue(resultsHeader.waitForExistence(timeout: 25), "Search results header did not appear for 'Latina'")
+        let firstResult = app.buttons["search_result_card"].firstMatch
+        XCTAssertTrue(firstResult.waitForExistence(timeout: 15), "Search result card did not appear")
         sleep(2)
         attachScreenshot(named: "06_Buscar_Resultados")
 
-        // 6. Open first video card in search results
-        // Move down past the sort pills and into the grid
-        for _ in 0..<4 {
-            remote.press(.down)
-            usleep(250_000)
-        }
+        // 4. Open first search result video detail
+        XCTAssertTrue(focusDownUntilFocused(firstResult, maxSteps: 6), "Could not focus first search result card")
         remote.press(.select)
 
-        // Verify detail view loads AND playable HLS stream button appears (proving mediaDefinitions parsing works)
+        // Verify detail view & parsed HLS stream button
         let playStreamBtn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reproducir (")).firstMatch
         XCTAssertTrue(playStreamBtn.waitForExistence(timeout: 25), "Video detail playable HLS stream button did not appear")
+        sleep(2)
         attachScreenshot(named: "07_Detalle_Video")
 
-        // 7. Toggle Favorite and press Menu to verify non-trapped Back navigation
-        let likeBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Me gusta")).firstMatch
-        if likeBtn.exists {
-            focusElementAndSelect(likeBtn)
-            usleep(300_000)
-        }
+        // 5. Press Menu / Back and verify we return cleanly to Buscar results
         remote.press(.menu)
         XCTAssertTrue(resultsHeader.waitForExistence(timeout: 10), "Menu button did not return cleanly from Detail to Buscar")
         attachScreenshot(named: "08_Despues_Menu_Back")
@@ -90,11 +79,6 @@ final class PornhubTVUITests: XCTestCase {
             usleep(200_000)
         }
         let target = app.buttons[tabTitle].firstMatch
-        if target.exists && target.hasFocus {
-            remote.press(.select)
-            return
-        }
-        // Scan right across tab bar, then left if needed
         for _ in 0..<6 {
             if target.exists && target.hasFocus {
                 remote.press(.select)
@@ -113,28 +97,18 @@ final class PornhubTVUITests: XCTestCase {
         }
     }
 
-    private func focusElementAndSelect(_ element: XCUIElement) {
-        if element.hasFocus {
-            remote.press(.select)
-            return
+    private func focusDownUntilFocused(_ target: XCUIElement, maxSteps: Int) -> Bool {
+        if target.exists && target.hasFocus {
+            return true
         }
-        for _ in 0..<10 {
-            if element.hasFocus {
-                remote.press(.select)
-                return
-            }
+        for _ in 0..<maxSteps {
             remote.press(.down)
-            usleep(220_000)
-        }
-        for _ in 0..<10 {
-            if element.hasFocus {
-                remote.press(.select)
-                return
+            usleep(300_000)
+            if target.exists && target.hasFocus {
+                return true
             }
-            remote.press(.right)
-            usleep(220_000)
         }
-        remote.press(.select)
+        return false
     }
 
     private func attachScreenshot(named name: String) {

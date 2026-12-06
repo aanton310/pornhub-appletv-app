@@ -284,6 +284,7 @@ struct PHSearchView: View {
                                 PHVideoTile(video: video, watched: history.isWatched(vkey: video.vkey))
                             }
                             .buttonStyle(.card)
+                            .accessibilityIdentifier("search_result_card")
                         }
                     }
                     .padding(.horizontal, 60)
@@ -382,6 +383,7 @@ struct PHSearchView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(Color.white.opacity(0.14))
+                            .accessibilityIdentifier("quick_term_\(term)")
                         }
                     }
                     .padding(.horizontal, 60)
