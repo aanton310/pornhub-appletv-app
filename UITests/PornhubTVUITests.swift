@@ -31,7 +31,7 @@ final class PornhubTVUITests: XCTestCase {
         attachScreenshot(named: "03_Favoritos_Inicial")
 
         // 4. Cuenta / Login tab
-        moveToTabBarAndSelect(tabTitle: "Iniciar sesión")
+        moveToTabBarAndSelect(tabTitle: "Cuenta")
         let loginEmail = app.textFields["login_email_field"].firstMatch
         let loginPassword = app.secureTextFields["login_password_field"].firstMatch
         XCTAssertTrue(loginEmail.waitForExistence(timeout: 10), "Login email field did not appear")
@@ -89,30 +89,27 @@ final class PornhubTVUITests: XCTestCase {
         // 7. Mark as Favorite and verify Favoritos tab now contains it
         let favBtn = app.buttons["detail_favorite_button"].firstMatch
         XCTAssertTrue(favBtn.exists, "Favorite toggle button missing in detail view")
+        // Move down from detail_back_button into the detail action buttons row, then right to detail_favorite_button
+        remote.press(.down)
+        usleep(300_000)
         for _ in 0..<6 {
             if favBtn.hasFocus {
                 break
             }
             remote.press(.right)
-            usleep(220_000)
+            usleep(250_000)
         }
-        if !favBtn.hasFocus {
-            for _ in 0..<4 {
-                if favBtn.hasFocus { break }
-                remote.press(.down)
-                usleep(220_000)
-            }
-        }
-        if favBtn.hasFocus {
-            remote.press(.select)
-            sleep(1)
-        }
+        XCTAssertTrue(favBtn.hasFocus, "Could not focus detail_favorite_button")
+        remote.press(.select)
+        sleep(1)
 
         // Navigate back using Menu and check Favoritos tab
         remote.press(.menu)
         XCTAssertTrue(resultsHeader.waitForExistence(timeout: 10), "Menu button did not return to Buscar results")
 
         moveToTabBarAndSelect(tabTitle: "Favoritos")
+        let favCountHeader = app.staticTexts["Favoritos (1)"].firstMatch
+        XCTAssertTrue(favCountHeader.waitForExistence(timeout: 10), "Favoritos (1) did not update after liking video")
         sleep(3)
         attachScreenshot(named: "08_Favoritos_Despues")
     }

@@ -106,7 +106,7 @@ struct PHRootTabContainer: View {
                     .tag(PHTab.account)
                     .tabItem {
                         Label(
-                            session.profile?.displayName ?? "Iniciar sesión",
+                            session.profile?.displayName ?? "Cuenta",
                             systemImage: session.isSignedIn ? "person.crop.circle.fill" : "person.crop.circle.badge.plus"
                         )
                     }
@@ -142,10 +142,7 @@ struct PHRootTabContainer: View {
                 PHHistoryStore.shared.record(card)
                 activeStream = stream
             },
-            onOpenRelated: { openVideo($0, in: tab) },
-            onSelectTab: { newTab in
-                selectedTab = newTab
-            }
+            onOpenRelated: { openVideo($0, in: tab) }
         )
     }
 

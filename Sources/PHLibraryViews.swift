@@ -268,7 +268,6 @@ struct PHVideoDetailView: View {
     let seedCard: PHVideoCard?
     let onPlayStream: (PHPlayableStream, PHVideoCard) -> Void
     let onOpenRelated: (PHVideoCard) -> Void
-    let onSelectTab: (PHTab) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var favorites = PHFavoritesStore.shared
@@ -320,7 +319,7 @@ struct PHVideoDetailView: View {
     }
 
     private var topNavigationBar: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 16) {
             Button {
                 dismiss()
             } label: {
@@ -330,25 +329,8 @@ struct PHVideoDetailView: View {
             .accessibilityIdentifier("detail_back_button")
 
             Spacer()
-
-            HStack(spacing: 10) {
-                navShortcutButton("Inicio", icon: "house.fill", tab: .home)
-                navShortcutButton("Categorías", icon: "square.grid.2x2.fill", tab: .categories)
-                navShortcutButton("Favoritos", icon: "heart.fill", tab: .favorites)
-                navShortcutButton("Buscar", icon: "magnifyingglass", tab: .search)
-            }
         }
         .focusSection()
-    }
-
-    private func navShortcutButton(_ title: String, icon: String, tab: PHTab) -> some View {
-        Button {
-            dismiss()
-            onSelectTab(tab)
-        } label: {
-            Label(title, systemImage: icon)
-        }
-        .buttonStyle(.bordered)
     }
 
     private var headerSection: some View {
@@ -386,7 +368,8 @@ struct PHVideoDetailView: View {
                         tagPill("\(views) vistas", color: .white.opacity(0.16), textColor: .white)
                     }
                     if let rating = detail?.rating, !rating.isEmpty {
-                        tagPill(rating, color: .green.opacity(0.8), textColor: .white)
+                        let formattedRating = rating.contains("%") ? rating : "👍 \(rating)"
+                        tagPill(formattedRating, color: .green.opacity(0.8), textColor: .white)
                     }
                 }
 
