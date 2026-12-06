@@ -264,6 +264,11 @@ struct PHHistoryView: View {
 }
 
 struct PHVideoDetailView: View {
+    private enum DetailFocus: Hashable {
+        case play
+        case favorite
+    }
+
     let vkey: String
     let seedCard: PHVideoCard?
     let onPlayStream: (PHPlayableStream, PHVideoCard) -> Void
@@ -275,6 +280,7 @@ struct PHVideoDetailView: View {
     @State private var detail: PHVideoDetail?
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @FocusState private var focusedControl: DetailFocus?
 
     var body: some View {
         ZStack {
@@ -390,6 +396,7 @@ struct PHVideoDetailView: View {
                             Label("Reproducir (\(detail.streams.first?.quality ?? "HD")p)", systemImage: "play.fill")
                         }
                         .buttonStyle(.borderedProminent)
+                        .focused($focusedControl, equals: .play)
 
                         ForEach(detail.streams.dropFirst().prefix(2)) { opt in
                             Button("\(opt.quality)p") {
@@ -415,6 +422,7 @@ struct PHVideoDetailView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(isFav ? .pink : .white.opacity(0.16))
+                        .focused($focusedControl, equals: .favorite)
                         .accessibilityIdentifier("detail_favorite_button")
                     }
                 }
@@ -469,6 +477,7 @@ struct PHVideoDetailView: View {
         errorMessage = nil
         do {
             detail = try await PHClient.shared.fetchVideoDetail(vkey: vkey)
+            focusedControl = .play
         } catch {
             errorMessage = error.localizedDescription
         }

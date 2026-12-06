@@ -86,18 +86,24 @@ final class PornhubTVUITests: XCTestCase {
         sleep(3)
         attachScreenshot(named: "07_Detalle_Video")
 
-        // 7. Mark as Favorite and verify Favoritos tab now contains it
+        // 7. Mark as Favorite (Reproducir has default focus; move right to detail_favorite_button)
         let favBtn = app.buttons["detail_favorite_button"].firstMatch
         XCTAssertTrue(favBtn.exists, "Favorite toggle button missing in detail view")
-        // Move down from detail_back_button into the detail action buttons row, then right to detail_favorite_button
-        remote.press(.down)
-        usleep(300_000)
         for _ in 0..<6 {
             if favBtn.hasFocus {
                 break
             }
             remote.press(.right)
             usleep(250_000)
+        }
+        if !favBtn.hasFocus {
+            remote.press(.up)
+            usleep(250_000)
+            for _ in 0..<6 {
+                if favBtn.hasFocus { break }
+                remote.press(.right)
+                usleep(250_000)
+            }
         }
         XCTAssertTrue(favBtn.hasFocus, "Could not focus detail_favorite_button")
         remote.press(.select)
