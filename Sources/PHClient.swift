@@ -27,10 +27,21 @@ enum PHClientError: LocalizedError {
 }
 
 private final class PHRedirectCookieDelegate: NSObject, URLSessionTaskDelegate {
-    private let cookieHeader: String
+    private var jar: [String: String] = [:]
 
     init(cookieHeader: String) {
-        self.cookieHeader = cookieHeader
+        for part in cookieHeader.split(separator: ";") {
+            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let eq = trimmed.firstIndex(of: "=") {
+                jar[String(trimmed[..<eq])] = String(trimmed[trimmed.index(after: eq)...])
+            }
+        }
+    }
+
+    func mergeCookies(into target: inout [String: String]) {
+        for (k, v) in jar {
+            target[k] = v
+        }
     }
 
     func urlSession(
@@ -40,9 +51,21 @@ private final class PHRedirectCookieDelegate: NSObject, URLSessionTaskDelegate {
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
+        if let url = response.url {
+            var fields: [String: String] = [:]
+            for (k, v) in response.allHeaderFields {
+                if let ks = k as? String, let vs = v as? String {
+                    fields[ks] = vs
+                }
+            }
+            for cookie in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url) {
+                jar[cookie.name] = cookie.value
+            }
+        }
         var redirected = request
-        if let host = redirected.url?.host?.lowercased(), host.contains("pornhub.com"), !cookieHeader.isEmpty {
-            redirected.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
+        let header = jar.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        if let host = redirected.url?.host?.lowercased(), host.contains("pornhub.com"), !header.isEmpty {
+            redirected.setValue(header, forHTTPHeaderField: "Cookie")
         }
         completionHandler(redirected)
     }
@@ -51,7 +74,7 @@ private final class PHRedirectCookieDelegate: NSObject, URLSessionTaskDelegate {
 private struct PHPendingTwoFactor {
     let resolvedHost: String
     let authSession: URLSession
-    let cookieStorage: HTTPCookieStorage
+    let cookieJar: [String: String]
     let csrfToken: String
     let emailOrUser: String
     let token2: String
@@ -427,25 +450,16 @@ actor PHClient {
             throw PHClientError.networkFailure("Ingresa tu correo o usuario y contraseña.")
         }
 
-        let cookieStorage = HTTPCookieStorage()
-        for (name, value) in [("accessAgeDisclaimerPH", "1"), ("age_verified", "1")] {
-            if let cookie = HTTPCookie(properties: [
-                .domain: ".pornhub.com",
-                .path: "/",
-                .name: name,
-                .value: value,
-                .secure: "TRUE"
-            ]) {
-                cookieStorage.setCookie(cookie)
-            }
-        }
+        var cookieJar: [String: String] = [
+            "accessAgeDisclaimerPH": "1",
+            "age_verified": "1"
+        ]
 
         let authConfig = URLSessionConfiguration.ephemeral
         authConfig.timeoutIntervalForRequest = 30
         authConfig.timeoutIntervalForResource = 60
-        authConfig.httpCookieStorage = cookieStorage
-        authConfig.httpCookieAcceptPolicy = .always
-        authConfig.httpShouldSetCookies = true
+        authConfig.httpCookieAcceptPolicy = .never
+        authConfig.httpShouldSetCookies = false
         if !protocolClasses.isEmpty {
             authConfig.protocolClasses = protocolClasses + (authConfig.protocolClasses ?? [])
         }
@@ -458,15 +472,17 @@ actor PHClient {
         guard let loginURL = URL(string: "https://\(preferredHost)/login") ?? URL(string: "https://www.pornhub.com/login") else {
             throw PHClientError.invalidURL
         }
-        let initialCookies = cookieHeaderString(from: cookieStorage)
+        let initialCookies = cookieHeaderString(from: cookieJar)
         var loginReq = URLRequest(url: loginURL)
         loginReq.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         loginReq.setValue(initialCookies, forHTTPHeaderField: "Cookie")
+        let loginDelegate = PHRedirectCookieDelegate(cookieHeader: initialCookies)
         let (loginData, loginResp) = try await authSession.data(
             for: loginReq,
-            delegate: PHRedirectCookieDelegate(cookieHeader: initialCookies)
+            delegate: loginDelegate
         )
-        storeResponseCookies(loginResp, into: cookieStorage)
+        loginDelegate.mergeCookies(into: &cookieJar)
+        storeResponseCookies(loginResp, into: &cookieJar)
         let loginHTML = String(data: loginData, encoding: .utf8) ?? ""
         let resolvedHost = loginResp.url?.host ?? preferredHost
         preferredHost = resolvedHost
@@ -481,7 +497,7 @@ actor PHClient {
             throw PHClientError.invalidURL
         }
 
-        let authCookies = cookieHeaderString(from: cookieStorage)
+        let authCookies = cookieHeaderString(from: cookieJar)
         var postReq = URLRequest(url: authURL)
         postReq.httpMethod = "POST"
         postReq.setValue("https://\(resolvedHost)", forHTTPHeaderField: "Origin")
@@ -508,7 +524,7 @@ actor PHClient {
         postReq.httpBody = formEncodedBody(items)
 
         let (authData, authResp) = try await authSession.data(for: postReq)
-        storeResponseCookies(authResp, into: cookieStorage)
+        storeResponseCookies(authResp, into: &cookieJar)
         guard let json = try? JSONSerialization.jsonObject(with: authData) as? [String: Any] else {
             let statusCode = (authResp as? HTTPURLResponse)?.statusCode ?? 0
             if statusCode == 403 || statusCode == 429 {
@@ -535,7 +551,7 @@ actor PHClient {
             pending2FA = PHPendingTwoFactor(
                 resolvedHost: resolvedHost,
                 authSession: authSession,
-                cookieStorage: cookieStorage,
+                cookieJar: cookieJar,
                 csrfToken: nextToken,
                 emailOrUser: pendingEmail,
                 token2: token2,
@@ -557,7 +573,7 @@ actor PHClient {
             json: json,
             resolvedHost: resolvedHost,
             authSession: authSession,
-            cookieStorage: cookieStorage,
+            cookieJar: cookieJar,
             fallbackName: trimmedEmail
         )
     }
@@ -587,12 +603,13 @@ actor PHClient {
             URLQueryItem(name: "token", value: pending.csrfToken),
             URLQueryItem(name: "verification_code", value: code)
         ]
-        let authCookies = cookieHeaderString(from: pending.cookieStorage)
+        var jar = pending.cookieJar
+        let authCookies = cookieHeaderString(from: jar)
         postReq.setValue(authCookies, forHTTPHeaderField: "Cookie")
         postReq.httpBody = formEncodedBody(items)
 
         let (authData, authResp) = try await pending.authSession.data(for: postReq)
-        storeResponseCookies(authResp, into: pending.cookieStorage)
+        storeResponseCookies(authResp, into: &jar)
         guard let json = try? JSONSerialization.jsonObject(with: authData) as? [String: Any] else {
             throw PHClientError.networkFailure("Respuesta inesperada al verificar el código 2FA.")
         }
@@ -609,7 +626,7 @@ actor PHClient {
             json: json,
             resolvedHost: pending.resolvedHost,
             authSession: pending.authSession,
-            cookieStorage: pending.cookieStorage,
+            cookieJar: jar,
             fallbackName: pending.emailOrUser.isEmpty ? fallbackEmail : pending.emailOrUser
         )
     }
@@ -618,25 +635,28 @@ actor PHClient {
         json: [String: Any],
         resolvedHost: String,
         authSession: URLSession,
-        cookieStorage: HTTPCookieStorage,
+        cookieJar: [String: String],
         fallbackName: String
     ) async throws -> (cookieHeader: String, profile: PHUserProfile) {
+        var jar = cookieJar
         if let redirectRaw = json["redirect"] as? String, !redirectRaw.isEmpty,
            let base = URL(string: "https://\(resolvedHost)/"),
            let redirectURL = URL(string: redirectRaw, relativeTo: base)?.absoluteURL {
-            let cookiesNow = cookieHeaderString(from: cookieStorage)
+            let cookiesNow = cookieHeaderString(from: jar)
             var redirReq = URLRequest(url: redirectURL)
             redirReq.setValue("https://\(resolvedHost)/login", forHTTPHeaderField: "Referer")
             redirReq.setValue(cookiesNow, forHTTPHeaderField: "Cookie")
+            let redirDelegate = PHRedirectCookieDelegate(cookieHeader: cookiesNow)
             if let (_, redirResp) = try? await authSession.data(
                 for: redirReq,
-                delegate: PHRedirectCookieDelegate(cookieHeader: cookiesNow)
+                delegate: redirDelegate
             ) {
-                storeResponseCookies(redirResp, into: cookieStorage)
+                redirDelegate.mergeCookies(into: &jar)
+                storeResponseCookies(redirResp, into: &jar)
             }
         }
 
-        let cookieHeader = cookieHeaderString(from: cookieStorage)
+        let cookieHeader = cookieHeaderString(from: jar)
 
         let hintUsername = (json["username"] as? String)
             ?? (fallbackName.contains("@") ? fallbackName.split(separator: "@").first.map(String.init) : fallbackName)
@@ -824,7 +844,7 @@ actor PHClient {
         return false
     }
 
-    private func storeResponseCookies(_ response: URLResponse, into storage: HTTPCookieStorage) {
+    private func storeResponseCookies(_ response: URLResponse, into jar: inout [String: String]) {
         guard let http = response as? HTTPURLResponse, let url = http.url else { return }
         var headerFields: [String: String] = [:]
         for (k, v) in http.allHeaderFields {
@@ -833,19 +853,19 @@ actor PHClient {
             }
         }
         for cookie in HTTPCookie.cookies(withResponseHeaderFields: headerFields, for: url) {
-            storage.setCookie(cookie)
+            jar[cookie.name] = cookie.value
         }
     }
 
-    private func cookieHeaderString(from storage: HTTPCookieStorage) -> String {
-        var cookieMap: [String: String] = [
+    private func cookieHeaderString(from jar: [String: String]) -> String {
+        var merged: [String: String] = [
             "accessAgeDisclaimerPH": "1",
             "age_verified": "1"
         ]
-        for c in (storage.cookies ?? []) where c.domain.lowercased().contains("pornhub") {
-            cookieMap[c.name] = c.value
+        for (k, v) in jar {
+            merged[k] = v
         }
-        return cookieMap.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
+        return merged.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
     }
 
     private func formEncodedBody(_ items: [URLQueryItem]) -> Data? {
