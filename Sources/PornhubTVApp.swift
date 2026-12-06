@@ -26,47 +26,50 @@ struct PHRootTabContainer: View {
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            TabView(selection: $selectedTab) {
-                PHHomeView(
-                    onOpenVideo: openVideo,
-                    onPlayVideo: playVideoDirectly
-                )
-                .tag(PHTab.home)
-                .tabItem {
-                    Label("Inicio", systemImage: "house.fill")
-                }
+            ZStack {
+                PHAmbientBackground()
 
-                PHCategoriesView(onOpenVideo: openVideo)
-                    .tag(PHTab.categories)
+                TabView(selection: $selectedTab) {
+                    PHHomeView(
+                        onOpenVideo: openVideo,
+                        onPlayVideo: playVideoDirectly
+                    )
+                    .tag(PHTab.home)
                     .tabItem {
-                        Label("Categorías", systemImage: "square.grid.2x2.fill")
+                        Label("Inicio", systemImage: "house.fill")
                     }
 
-                PHFavoritesView(
-                    onOpenVideo: openVideo,
-                    onExploreCategories: { selectedTab = .categories }
-                )
-                .tag(PHTab.favorites)
-                .tabItem {
-                    Label("Favoritos", systemImage: "heart.fill")
-                }
+                    PHCategoriesView(onOpenVideo: openVideo)
+                        .tag(PHTab.categories)
+                        .tabItem {
+                            Label("Categorías", systemImage: "square.grid.2x2.fill")
+                        }
 
-                PHHistoryView(
-                    onOpenVideo: openVideo,
-                    onGoHome: { selectedTab = .home }
-                )
-                .tag(PHTab.history)
-                .tabItem {
-                    Label("Historial", systemImage: "clock.arrow.circlepath")
-                }
-
-                PHSearchView(onOpenVideo: openVideo)
-                    .tag(PHTab.search)
+                    PHFavoritesView(
+                        onOpenVideo: openVideo,
+                        onExploreCategories: { selectedTab = .categories }
+                    )
+                    .tag(PHTab.favorites)
                     .tabItem {
-                        Label("Buscar", systemImage: "magnifyingglass")
+                        Label("Favoritos", systemImage: "heart.fill")
                     }
+
+                    PHHistoryView(
+                        onOpenVideo: openVideo,
+                        onGoHome: { selectedTab = .home }
+                    )
+                    .tag(PHTab.history)
+                    .tabItem {
+                        Label("Historial", systemImage: "clock.arrow.circlepath")
+                    }
+
+                    PHSearchView(onOpenVideo: openVideo)
+                        .tag(PHTab.search)
+                        .tabItem {
+                            Label("Buscar", systemImage: "magnifyingglass")
+                        }
+                }
             }
-            .tabViewStyle(.sidebarAdaptable)
             .navigationDestination(for: PHNavTarget.self) { target in
                 PHVideoDetailView(
                     vkey: target.vkey,

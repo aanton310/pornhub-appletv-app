@@ -17,13 +17,42 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: Pornhub
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         PRODUCT_BUNDLE_IDENTIFIER: com.appletv.pornhub.app
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "2"
         SWIFT_VERSION: "5.0"
         SDKROOT: appletvos
-        SUPPORTED_PLATFORMS: appletvos
+        SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
         TARGETED_DEVICE_FAMILY: "3"
         TVOS_DEPLOYMENT_TARGET: "18.0"
         CODE_SIGN_IDENTITY: ""
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGNING_ALLOWED: "NO"
+  PornhubTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources:
+      - UITests
+    dependencies:
+      - target: PornhubTV
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        PRODUCT_BUNDLE_IDENTIFIER: com.appletv.pornhub.uitests
+        TEST_TARGET_NAME: PornhubTV
+        SWIFT_VERSION: "5.0"
+        SDKROOT: appletvos
+        SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
+        TARGETED_DEVICE_FAMILY: "3"
+        TVOS_DEPLOYMENT_TARGET: "18.0"
+        CODE_SIGN_IDENTITY: ""
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+schemes:
+  PornhubTV:
+    build:
+      targets:
+        PornhubTV: all
+        PornhubTVUITests: [test]
+    test:
+      targets:
+        - PornhubTVUITests

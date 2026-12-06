@@ -7,8 +7,6 @@ struct PHCategoriesView: View {
 
     @State private var categories: [PHCategory] = []
     @State private var selectedCategory: PHCategory?
-    @State private var searchQuery = ""
-    @State private var sortOrder: PHSortOrder = .relevance
     @State private var items: [PHVideoCard] = []
     @State private var page = 1
     @State private var isLoading = false
@@ -20,139 +18,99 @@ struct PHCategoriesView: View {
     ]
 
     var body: some View {
-        ZStack {
-            PHAmbientBackground()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack(spacing: 16) {
+                    Text(selectedCategory?.name ?? "Categorías y Catálogo")
+                        .font(.title2.weight(.bold))
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    HStack(spacing: 18) {
-                        Text("Categorías y Catálogo")
-                            .font(.title2.weight(.bold))
+                    Spacer()
 
-                        Spacer()
-
-                        TextField("Buscar en Pornhub…", text: $searchQuery)
-                            .autocorrectionDisabled(true)
-                            .submitLabel(.search)
-                            .frame(maxWidth: 460)
-                            .onSubmit {
-                                triggerLoad(immediate: true)
-                            }
-                            .onChange(of: searchQuery) { _, newValue in
-                                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if trimmed.isEmpty || trimmed.count >= 2 {
-                                    triggerLoad(immediate: false)
-                                }
-                            }
-
-                        Button {
-                            triggerLoad(immediate: true)
-                        } label: {
-                            Label("Buscar", systemImage: "magnifyingglass")
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    .padding(.horizontal, 60)
-                    .focusSection()
-
-                    if !categories.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
-                                ForEach(categories) { cat in
-                                    Button(cat.name) {
-                                        searchQuery = ""
-                                        selectedCategory = cat
-                                        triggerLoad(immediate: true)
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(selectedCategory?.id == cat.id && searchQuery.isEmpty ? Color.accentColor : Color.white.opacity(0.14))
-                                }
-                            }
-                            .padding(.horizontal, 60)
-                            .padding(.vertical, 8)
-                        }
-                        .scrollClipDisabled()
-                        .focusSection()
-                    }
-
-                    if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
-                                ForEach(PHSortOrder.allCases) { order in
-                                    Button(order.rawValue) {
-                                        sortOrder = order
-                                        triggerLoad(immediate: true)
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(sortOrder == order ? Color.accentColor : Color.white.opacity(0.14))
-                                }
-                            }
-                            .padding(.horizontal, 60)
-                            .padding(.vertical, 4)
-                        }
-                        .scrollClipDisabled()
-                        .focusSection()
-                    }
-
-                    if isLoading && items.isEmpty {
-                        VStack(spacing: 16) {
-                            ProgressView().scaleEffect(1.4)
-                            Text("Cargando videos…")
-                                .font(.headline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 100)
-                    } else if let errorMessage, items.isEmpty {
-                        VStack(spacing: 16) {
-                            Text(errorMessage).font(.headline).foregroundStyle(.orange)
-                            Button("Reintentar") { triggerLoad(immediate: true) }
-                                .buttonStyle(.borderedProminent)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 100)
-                    } else if items.isEmpty {
-                        Text("No se encontraron videos.")
-                            .font(.headline)
+                    if !items.isEmpty {
+                        Text("\(items.count) videos cargados")
+                            .font(.callout)
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 60)
-                            .padding(.top, 60)
-                    } else {
-                        LazyVGrid(columns: columns, spacing: 44) {
-                            ForEach(items) { video in
-                                Button {
-                                    onOpenVideo(video)
-                                } label: {
-                                    PHVideoTile(video: video, watched: history.isWatched(vkey: video.vkey))
+                    }
+                }
+                .padding(.horizontal, 60)
+
+                if !categories.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(categories) { cat in
+                                Button(cat.name) {
+                                    selectedCategory = cat
+                                    triggerLoad()
                                 }
-                                .buttonStyle(.card)
+                                .buttonStyle(.borderedProminent)
+                                .tint(selectedCategory?.id == cat.id ? Color.accentColor : Color.white.opacity(0.14))
                             }
                         }
                         .padding(.horizontal, 60)
-
-                        HStack {
-                            Spacer()
-                            Button {
-                                Task { await loadMore() }
-                            } label: {
-                                if isLoading {
-                                    ProgressView()
-                                } else {
-                                    Label("Cargar más (Pág. \(page + 1))", systemImage: "plus.circle")
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(isLoading)
-                            Spacer()
-                        }
-                        .padding(.top, 16)
+                        .padding(.vertical, 8)
                     }
+                    .scrollClipDisabled()
+                    .focusSection()
                 }
-                .padding(.top, 56)
-                .padding(.bottom, 90)
+
+                if isLoading && items.isEmpty {
+                    VStack(spacing: 16) {
+                        ProgressView().scaleEffect(1.4)
+                        Text("Cargando videos…")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 100)
+                } else if let errorMessage, items.isEmpty {
+                    VStack(spacing: 16) {
+                        Text(errorMessage).font(.headline).foregroundStyle(.orange)
+                        Button("Reintentar") { triggerLoad() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 100)
+                } else if items.isEmpty {
+                    Text("No se encontraron videos.")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 60)
+                        .padding(.top, 60)
+                } else {
+                    LazyVGrid(columns: columns, spacing: 44) {
+                        ForEach(items) { video in
+                            Button {
+                                onOpenVideo(video)
+                            } label: {
+                                PHVideoTile(video: video, watched: history.isWatched(vkey: video.vkey))
+                            }
+                            .buttonStyle(.card)
+                        }
+                    }
+                    .padding(.horizontal, 60)
+
+                    HStack {
+                        Spacer()
+                        Button {
+                            Task { await loadMore() }
+                        } label: {
+                            if isLoading {
+                                ProgressView()
+                            } else {
+                                Label("Cargar más (Pág. \(page + 1))", systemImage: "plus.circle")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isLoading)
+                        Spacer()
+                    }
+                    .padding(.top, 16)
+                }
             }
-            .scrollClipDisabled()
+            .padding(.top, 52)
+            .padding(.bottom, 90)
         }
+        .scrollClipDisabled()
         .task {
             if categories.isEmpty {
                 categories = (try? await PHClient.shared.fetchCategories()) ?? []
@@ -166,13 +124,9 @@ struct PHCategoriesView: View {
         }
     }
 
-    private func triggerLoad(immediate: Bool) {
+    private func triggerLoad() {
         activeTask?.cancel()
         activeTask = Task {
-            if !immediate {
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                guard !Task.isCancelled else { return }
-            }
             await reload()
         }
     }
@@ -182,14 +136,8 @@ struct PHCategoriesView: View {
         errorMessage = nil
         page = 1
         items = []
-        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let loaded: [PHVideoCard]
-            if trimmed.isEmpty {
-                loaded = try await PHClient.shared.fetchFeed(path: selectedCategory?.path ?? "/video", page: 1)
-            } else {
-                loaded = try await PHClient.shared.search(query: trimmed, order: sortOrder, page: 1)
-            }
+            let loaded = try await PHClient.shared.fetchFeed(path: selectedCategory?.path ?? "/video", page: 1)
             guard !Task.isCancelled else { return }
             items = loaded
         } catch is CancellationError {
@@ -207,14 +155,8 @@ struct PHCategoriesView: View {
         guard !isLoading else { return }
         isLoading = true
         let nextPage = page + 1
-        let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let loaded: [PHVideoCard]
-            if trimmed.isEmpty {
-                loaded = try await PHClient.shared.fetchFeed(path: selectedCategory?.path ?? "/video", page: nextPage)
-            } else {
-                loaded = try await PHClient.shared.search(query: trimmed, order: sortOrder, page: nextPage)
-            }
+            let loaded = try await PHClient.shared.fetchFeed(path: selectedCategory?.path ?? "/video", page: nextPage)
             let existing = Set(items.map(\.vkey))
             items.append(contentsOf: loaded.filter { !existing.contains($0.vkey) })
             page = nextPage
@@ -229,134 +171,155 @@ struct PHSearchView: View {
     let onOpenVideo: (PHVideoCard) -> Void
 
     @ObservedObject private var history = PHHistoryStore.shared
+    @AppStorage("ph_recent_searches_v1") private var recentSearchesData = Data()
 
     @State private var query = ""
+    @State private var activeQuery = ""
     @State private var sortOrder: PHSortOrder = .relevance
     @State private var suggestions: [PHVideoCard] = []
     @State private var results: [PHVideoCard] = []
     @State private var page = 1
     @State private var isSearching = false
+    @State private var isLoadingMore = false
     @State private var didSearch = false
     @State private var errorMessage: String?
     @State private var searchTask: Task<Void, Never>?
+
+    private let quickTerms = ["Latina", "Amateur", "MILF", "POV", "Anal", "Hentai", "Lesbianas", "4K"]
 
     private let columns = [
         GridItem(.adaptive(minimum: 340, maximum: 380), spacing: 36)
     ]
 
+    private var normalizedQuery: String {
+        PHClient.normalizeSearchQuery(query)
+    }
+
+    private var recentQueries: [String] {
+        (try? JSONDecoder().decode([String].self, from: recentSearchesData)) ?? []
+    }
+
     var body: some View {
-        NavigationStack {
-            ZStack {
-                PHAmbientBackground()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 12) {
-                                ForEach(PHSortOrder.allCases) { order in
-                                    Button(order.rawValue) {
-                                        sortOrder = order
-                                        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                            triggerSearch(immediate: true)
-                                        }
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(sortOrder == order ? Color.accentColor : Color.white.opacity(0.14))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(PHSortOrder.allCases) { order in
+                            Button(order.rawValue) {
+                                sortOrder = order
+                                if !normalizedQuery.isEmpty {
+                                    triggerSearch(immediate: true)
                                 }
                             }
-                            .padding(.horizontal, 60)
-                            .padding(.vertical, 8)
-                        }
-                        .scrollClipDisabled()
-                        .focusSection()
-
-                        if isSearching && results.isEmpty {
-                            VStack(spacing: 16) {
-                                ProgressView().scaleEffect(1.4)
-                                Text("Buscando en Pornhub…")
-                                    .font(.headline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 90)
-                        } else if let errorMessage, results.isEmpty {
-                            Text(errorMessage)
-                                .font(.headline)
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 60)
-                        } else if didSearch && results.isEmpty {
-                            Text("No se encontraron videos para «\(query)».")
-                                .font(.headline)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 60)
-                                .padding(.top, 50)
-                        } else if !didSearch && !suggestions.isEmpty {
-                            Text("Sugerencias populares")
-                                .font(.title3.weight(.bold))
-                                .padding(.horizontal, 60)
-
-                            LazyVGrid(columns: columns, spacing: 44) {
-                                ForEach(suggestions) { video in
-                                    Button {
-                                        onOpenVideo(video)
-                                    } label: {
-                                        PHVideoTile(video: video, watched: history.isWatched(vkey: video.vkey))
-                                    }
-                                    .buttonStyle(.card)
-                                }
-                            }
-                            .padding(.horizontal, 60)
-                        } else if !results.isEmpty {
-                            LazyVGrid(columns: columns, spacing: 44) {
-                                ForEach(results) { video in
-                                    Button {
-                                        onOpenVideo(video)
-                                    } label: {
-                                        PHVideoTile(video: video, watched: history.isWatched(vkey: video.vkey))
-                                    }
-                                    .buttonStyle(.card)
-                                }
-                            }
-                            .padding(.horizontal, 60)
-
-                            HStack {
-                                Spacer()
-                                Button {
-                                    Task { await loadMore() }
-                                } label: {
-                                    if isSearching {
-                                        ProgressView()
-                                    } else {
-                                        Label("Cargar más (Pág. \(page + 1))", systemImage: "plus.circle")
-                                    }
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(isSearching)
-                                Spacer()
-                            }
-                            .padding(.top, 16)
+                            .buttonStyle(.borderedProminent)
+                            .tint(sortOrder == order ? Color.accentColor : Color.white.opacity(0.14))
                         }
                     }
-                    .padding(.top, 24)
-                    .padding(.bottom, 90)
+                    .padding(.horizontal, 60)
+                    .padding(.vertical, 8)
                 }
                 .scrollClipDisabled()
-            }
-            .searchable(text: $query, prompt: "Buscar videos en Pornhub…")
-            .onSubmit(of: .search) {
-                triggerSearch(immediate: true)
-            }
-            .onChange(of: query) { _, newValue in
-                let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if trimmed.isEmpty {
-                    searchTask?.cancel()
-                    results = []
-                    didSearch = false
-                    errorMessage = nil
-                    isSearching = false
-                } else if trimmed.count >= 2 {
-                    triggerSearch(immediate: false)
+                .focusSection()
+
+                if isSearching || (!normalizedQuery.isEmpty && activeQuery != normalizedQuery && errorMessage == nil) {
+                    VStack(spacing: 16) {
+                        ProgressView().scaleEffect(1.4)
+                        Text("Buscando «\(normalizedQuery)» en Pornhub…")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 90)
+                } else if let errorMessage, results.isEmpty {
+                    VStack(spacing: 16) {
+                        Text(errorMessage)
+                            .font(.headline)
+                            .foregroundStyle(.orange)
+                        Button("Reintentar") {
+                            triggerSearch(immediate: true)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 70)
+                } else if normalizedQuery.isEmpty {
+                    suggestionsContent
+                } else if didSearch && results.isEmpty {
+                    VStack(spacing: 18) {
+                        Image(systemName: "magnifyingglass.circle")
+                            .font(.system(size: 56))
+                            .foregroundStyle(.secondary)
+                        Text("No se encontraron videos para «\(activeQuery)».")
+                            .font(.title3.weight(.semibold))
+                        Text("Prueba con otra palabra clave o elige una sugerencia rápida.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            clearSearch()
+                        } label: {
+                            Label("Limpiar búsqueda", systemImage: "xmark.circle")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 60)
+                } else if !results.isEmpty {
+                    HStack(spacing: 12) {
+                        Text("Resultados para «\(activeQuery)»")
+                            .font(.title3.weight(.bold))
+                        Text("\(results.count) videos")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.white.opacity(0.10), in: Capsule())
+                    }
+                    .padding(.horizontal, 60)
+
+                    LazyVGrid(columns: columns, spacing: 44) {
+                        ForEach(results) { video in
+                            Button {
+                                onOpenVideo(video)
+                            } label: {
+                                PHVideoTile(video: video, watched: history.isWatched(vkey: video.vkey))
+                            }
+                            .buttonStyle(.card)
+                        }
+                    }
+                    .padding(.horizontal, 60)
+
+                    HStack {
+                        Spacer()
+                        Button {
+                            Task { await loadMore() }
+                        } label: {
+                            if isLoadingMore {
+                                ProgressView()
+                            } else {
+                                Label("Cargar más (Pág. \(page + 1))", systemImage: "plus.circle")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isLoadingMore)
+                        Spacer()
+                    }
+                    .padding(.top, 16)
                 }
+            }
+            .padding(.top, 24)
+            .padding(.bottom, 90)
+        }
+        .scrollClipDisabled()
+        .searchable(text: $query, prompt: "Buscar videos en Pornhub")
+        .onSubmit(of: .search) {
+            triggerSearch(immediate: true)
+        }
+        .onChange(of: query) { _, newValue in
+            let trimmed = PHClient.normalizeSearchQuery(newValue)
+            if trimmed.isEmpty {
+                clearSearchStateOnly()
+            } else if trimmed.count >= 2 {
+                triggerSearch(immediate: false)
             }
         }
         .task {
@@ -366,9 +329,117 @@ struct PHSearchView: View {
         }
     }
 
+    @ViewBuilder
+    private var suggestionsContent: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            if !recentQueries.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("Búsquedas recientes")
+                            .font(.title3.weight(.bold))
+                        Spacer()
+                        Button("Limpiar historial") {
+                            recentSearchesData = Data()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .padding(.horizontal, 60)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(recentQueries, id: \.self) { term in
+                                Button {
+                                    query = term
+                                    triggerSearch(immediate: true)
+                                } label: {
+                                    Label(term, systemImage: "clock.arrow.circlepath")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color.white.opacity(0.18))
+                            }
+                        }
+                        .padding(.horizontal, 60)
+                        .padding(.vertical, 8)
+                    }
+                    .scrollClipDisabled()
+                }
+                .focusSection()
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Búsquedas populares")
+                    .font(.title3.weight(.bold))
+                    .padding(.horizontal, 60)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(quickTerms, id: \.self) { term in
+                            Button {
+                                query = term
+                                triggerSearch(immediate: true)
+                            } label: {
+                                Label(term, systemImage: "magnifyingglass")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(Color.white.opacity(0.14))
+                        }
+                    }
+                    .padding(.horizontal, 60)
+                    .padding(.vertical, 8)
+                }
+                .scrollClipDisabled()
+            }
+            .focusSection()
+
+            if !suggestions.isEmpty {
+                Text("Tendencias recomendadas")
+                    .font(.title3.weight(.bold))
+                    .padding(.horizontal, 60)
+
+                LazyVGrid(columns: columns, spacing: 44) {
+                    ForEach(suggestions) { video in
+                        Button {
+                            onOpenVideo(video)
+                        } label: {
+                            PHVideoTile(video: video, watched: history.isWatched(vkey: video.vkey))
+                        }
+                        .buttonStyle(.card)
+                    }
+                }
+                .padding(.horizontal, 60)
+            }
+        }
+    }
+
+    private func clearSearch() {
+        query = ""
+        clearSearchStateOnly()
+    }
+
+    private func clearSearchStateOnly() {
+        searchTask?.cancel()
+        activeQuery = ""
+        results = []
+        didSearch = false
+        errorMessage = nil
+        isSearching = false
+        isLoadingMore = false
+    }
+
+    private func saveRecentQuery(_ term: String) {
+        var list = recentQueries.filter { $0.caseInsensitiveCompare(term) != .orderedSame }
+        list.insert(term, at: 0)
+        if list.count > 10 {
+            list = Array(list.prefix(10))
+        }
+        if let encoded = try? JSONEncoder().encode(list) {
+            recentSearchesData = encoded
+        }
+    }
+
     private func triggerSearch(immediate: Bool) {
         searchTask?.cancel()
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = normalizedQuery
         guard !trimmed.isEmpty else { return }
         searchTask = Task {
             if !immediate {
@@ -380,10 +451,11 @@ struct PHSearchView: View {
     }
 
     private func performSearch() async {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = normalizedQuery
         guard !trimmed.isEmpty else { return }
         isSearching = true
         didSearch = true
+        activeQuery = trimmed
         errorMessage = nil
         page = 1
         results = []
@@ -391,6 +463,7 @@ struct PHSearchView: View {
             let loaded = try await PHClient.shared.search(query: trimmed, order: sortOrder, page: 1)
             guard !Task.isCancelled else { return }
             results = loaded
+            saveRecentQuery(trimmed)
         } catch is CancellationError {
             return
         } catch {
@@ -403,18 +476,17 @@ struct PHSearchView: View {
     }
 
     private func loadMore() async {
-        guard !isSearching else { return }
-        isSearching = true
+        guard !isLoadingMore, !activeQuery.isEmpty else { return }
+        isLoadingMore = true
         let nextPage = page + 1
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let loaded = try await PHClient.shared.search(query: trimmed, order: sortOrder, page: nextPage)
+            let loaded = try await PHClient.shared.search(query: activeQuery, order: sortOrder, page: nextPage)
             let existing = Set(results.map(\.vkey))
             results.append(contentsOf: loaded.filter { !existing.contains($0.vkey) })
             page = nextPage
         } catch {
             errorMessage = error.localizedDescription
         }
-        isSearching = false
+        isLoadingMore = false
     }
 }

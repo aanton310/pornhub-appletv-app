@@ -59,7 +59,7 @@ actor PHClient {
     }
 
     func search(query: String, order: PHSortOrder = .relevance, page: Int = 1) async throws -> [PHVideoCard] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.normalizeSearchQuery(query)
         var components = URLComponents(string: trimmed.isEmpty ? "https://www.pornhub.com/video" : "https://www.pornhub.com/video/search")
         var queryItems: [URLQueryItem] = []
         if !trimmed.isEmpty {
@@ -79,6 +79,11 @@ actor PHClient {
         }
         let html = try await getString(url: url, referer: "https://www.pornhub.com/")
         return parseVideoCards(from: html)
+    }
+
+    nonisolated static func normalizeSearchQuery(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
     }
 
     func fetchCategories() async throws -> [PHCategory] {
@@ -113,14 +118,17 @@ actor PHClient {
         }
         let html = try await getString(url: url, referer: "https://www.pornhub.com/")
 
-        let rawTitle = firstCapture(in: html, pattern: #"<h1[^>]*class="title[^"]*"[^>]*>(.*?)</h1>"#)
+        let rawTitle = firstCapture(in: html, pattern: #"<span\s+class="inlineFree">([^<]+)</span>"#)
+            ?? firstCapture(in: html, pattern: #"<h1[^>]*>(.*?)</h1>"#)
             ?? firstCapture(in: html, pattern: #"<meta\s+property="og:title"\s+content="([^"]+)""#)
             ?? "Video"
         let title = decodeHTML(stripTags(rawTitle)).trimmingCharacters(in: .whitespacesAndNewlines)
 
         let author = decodeHTML(
-            firstCapture(in: html, pattern: #"class="usernameBadgesWrapper"[^>]*>.*?<a[^>]*>([^<]+)</a>"#)
+            firstCapture(in: html, pattern: #"class="videoUploaderBlock[^"]*"[^>]*>.*?<a[^>]*>([^<]+)</a>"#)
+            ?? firstCapture(in: html, pattern: #"class="uploaderLink"[^>]*>([^<]+)</a>"#)
             ?? firstCapture(in: html, pattern: #""video_uploader_name"\s*:\s*"([^"]+)""#)
+            ?? firstCapture(in: html, pattern: #""author"\s*:\s*\{\s*"@type"\s*:\s*"Person"\s*,\s*"name"\s*:\s*"([^"]+)""#)
             ?? "Pornhub"
         ).trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -133,7 +141,9 @@ actor PHClient {
             ?? firstCapture(in: html, pattern: #"<meta\s+property="og:image"\s+content="([^"]+)""#)
         let thumbnailURL = thumbStr.flatMap(URL.init(string:))
 
-        let views = firstCapture(in: html, pattern: #"<span class="count">([^<]+)</span>"#) ?? ""
+        let views = firstCapture(in: html, pattern: #"<li class="views">\s*<span>([^<]+)</span>"#)
+            ?? firstCapture(in: html, pattern: #"<span class="count">([^<]+)</span>"#)
+            ?? ""
         let rating = firstCapture(in: html, pattern: #"<span class="percent">([^<]+)</span>"#) ?? ""
 
         var streams = extractStreams(from: html)
@@ -180,8 +190,46 @@ actor PHClient {
 
     // MARK: - HTML & Stream Parsing
 
+    private func extractBalancedJSONArray(afterKey key: String, in text: String) -> String? {
+        guard let keyRange = text.range(of: key),
+              let openBracket = text[keyRange.upperBound...].firstIndex(of: "[") else {
+            return nil
+        }
+
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var idx = openBracket
+
+        while idx < text.endIndex {
+            let ch = text[idx]
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if ch == "\\" {
+                    escaped = true
+                } else if ch == "\"" {
+                    inString = false
+                }
+            } else {
+                if ch == "\"" {
+                    inString = true
+                } else if ch == "[" {
+                    depth += 1
+                } else if ch == "]" {
+                    depth -= 1
+                    if depth == 0 {
+                        return String(text[openBracket...idx])
+                    }
+                }
+            }
+            idx = text.index(after: idx)
+        }
+        return nil
+    }
+
     private func extractStreams(from html: String) -> [PHStreamOption] {
-        guard let rawJSON = firstCapture(in: html, pattern: #""mediaDefinitions"\s*:\s*(\[.*?\])\s*,\s*""#),
+        guard let rawJSON = extractBalancedJSONArray(afterKey: "\"mediaDefinitions\"", in: html),
               let data = rawJSON.data(using: .utf8),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return []
@@ -199,7 +247,7 @@ actor PHClient {
                 continue
             }
             let quality: String
-            if let q = item["quality"] as? String {
+            if let q = item["quality"] as? String, !q.isEmpty {
                 quality = q
             } else if let qInt = item["quality"] as? Int {
                 quality = String(qInt)
@@ -212,7 +260,7 @@ actor PHClient {
     }
 
     private func extractMP4FallbackStreams(from html: String, referer: String) async -> [PHStreamOption] {
-        guard let rawJSON = firstCapture(in: html, pattern: #""mediaDefinitions"\s*:\s*(\[.*?\])\s*,\s*""#),
+        guard let rawJSON = extractBalancedJSONArray(afterKey: "\"mediaDefinitions\"", in: html),
               let data = rawJSON.data(using: .utf8),
               let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return []
@@ -252,13 +300,14 @@ actor PHClient {
         var seen = Set<String>()
 
         for chunk in parts.dropFirst() {
-            let slice = String(chunk.prefix(3200))
+            let slice = String(chunk.prefix(4200))
             guard let endQuote = slice.firstIndex(of: "\"") else { continue }
             let vkey = String(slice[..<endQuote]).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !vkey.isEmpty, vkey.count <= 32, seen.insert(vkey).inserted else { continue }
 
             let rawTitle = firstCapture(in: slice, pattern: #"alt="([^"]+)""#)
                 ?? firstCapture(in: slice, pattern: #"title="([^"]+)""#)
+                ?? firstCapture(in: slice, pattern: #"class="thumbnailTitle"[^>]*>([^<]+)</a>"#)
                 ?? ""
             let title = decodeHTML(rawTitle).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { continue }
@@ -271,16 +320,22 @@ actor PHClient {
             let previewStr = firstCapture(in: slice, pattern: #"data-webm="([^"]+)""#)
             let previewURL = previewStr.flatMap(URL.init(string:))
 
-            let duration = firstCapture(in: slice, pattern: #"<var class="duration">([^<]+)</var>"#)?
+            let duration = (firstCapture(in: slice, pattern: #"class="[^"]*\btime\b[^"]*"[^>]*>([^<]+)<"#)
+                ?? firstCapture(in: slice, pattern: #"<var class="duration">([^<]+)</var>"#))?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
             let author = decodeHTML(
-                firstCapture(in: slice, pattern: #"class="usernameWrap"[^>]*>.*?<a[^>]*>([^<]+)</a>"#) ?? ""
+                firstCapture(in: slice, pattern: #"class="uploaderLink"[^>]*>([^<]+)</a>"#)
+                ?? firstCapture(in: slice, pattern: #"class="usernameWrap"[^>]*>.*?<a[^>]*>([^<]+)</a>"#)
+                ?? ""
             ).trimmingCharacters(in: .whitespacesAndNewlines)
 
-            let views = firstCapture(in: slice, pattern: #"<span class="views"><var>([^<]+)</var>"#) ?? ""
+            let views = (firstCapture(in: slice, pattern: #"<div class="videoViews">.*?</i>\s*([^<]+)</div>"#)
+                ?? firstCapture(in: slice, pattern: #"<div class="views">([^<]+)</div>"#)
+                ?? firstCapture(in: slice, pattern: #"<span class="views"><var>([^<]+)</var>"#))?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let rating = firstCapture(in: slice, pattern: #"<div class="value">([^<]+)</div>"#) ?? ""
-            let isHD = slice.contains("hd-thumbnail") || slice.contains(">HD<")
+            let isHD = slice.contains("hd-thumbnail") || slice.contains(">HD<") || slice.contains("720") || slice.contains("1080")
 
             cards.append(
                 PHVideoCard(
