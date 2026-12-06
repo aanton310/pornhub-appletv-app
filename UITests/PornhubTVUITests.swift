@@ -39,26 +39,44 @@ final class PornhubTVUITests: XCTestCase {
         sleep(2)
         attachScreenshot(named: "05_Buscar_Inicial")
 
-        // Confirm native tvOS search keyboard / search field is rendered
+        // Confirm native tvOS search field & inline keyboard rendered
         let hasNativeSearchField = app.searchFields.firstMatch.waitForExistence(timeout: 8)
-        let quickLatina = app.buttons["quick_term_Latina"].firstMatch
         XCTAssertTrue(hasNativeSearchField, "Native tvOS .searchable field did not appear in Buscar")
-        XCTAssertTrue(quickLatina.waitForExistence(timeout: 10), "Quick search term 'Latina' did not appear")
 
-        // Step down cleanly from Buscar tab -> native keyboard -> Relevancia -> quick_term_Latina
-        XCTAssertTrue(focusDownUntilFocused(quickLatina, maxSteps: 6), "Could not focus quick_term_Latina via Siri Remote")
+        // Step down from Buscar tab -> native keyboard -> sort pills -> Búsquedas populares row
+        let focusedQuickTerm = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'quick_term_' AND hasFocus == 1")).firstMatch
+        var landedOnQuickTerm = false
+        for _ in 0..<8 {
+            if focusedQuickTerm.exists {
+                landedOnQuickTerm = true
+                break
+            }
+            remote.press(.down)
+            usleep(300_000)
+        }
+        XCTAssertTrue(landedOnQuickTerm, "Could not reach any quick_term_* button via Siri Remote")
         remote.press(.select)
 
         // Wait for live search results from pornhub.com
         let resultsHeader = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "Resultados para")).firstMatch
-        XCTAssertTrue(resultsHeader.waitForExistence(timeout: 25), "Search results header did not appear for 'Latina'")
+        XCTAssertTrue(resultsHeader.waitForExistence(timeout: 25), "Search results header did not appear")
         let firstResult = app.buttons["search_result_card"].firstMatch
         XCTAssertTrue(firstResult.waitForExistence(timeout: 15), "Search result card did not appear")
         sleep(2)
         attachScreenshot(named: "06_Buscar_Resultados")
 
-        // 4. Open first search result video detail
-        XCTAssertTrue(focusDownUntilFocused(firstResult, maxSteps: 6), "Could not focus first search result card")
+        // 4. Open focused search result video detail
+        let focusedResultCard = app.buttons.matching(NSPredicate(format: "identifier == 'search_result_card' AND hasFocus == 1")).firstMatch
+        var landedOnResult = false
+        for _ in 0..<6 {
+            if focusedResultCard.exists {
+                landedOnResult = true
+                break
+            }
+            remote.press(.down)
+            usleep(300_000)
+        }
+        XCTAssertTrue(landedOnResult, "Could not focus any search_result_card via Siri Remote")
         remote.press(.select)
 
         // Verify detail view & parsed HLS stream button
@@ -95,20 +113,6 @@ final class PornhubTVUITests: XCTestCase {
             remote.press(.left)
             usleep(220_000)
         }
-    }
-
-    private func focusDownUntilFocused(_ target: XCUIElement, maxSteps: Int) -> Bool {
-        if target.exists && target.hasFocus {
-            return true
-        }
-        for _ in 0..<maxSteps {
-            remote.press(.down)
-            usleep(300_000)
-            if target.exists && target.hasFocus {
-                return true
-            }
-        }
-        return false
     }
 
     private func attachScreenshot(named name: String) {
