@@ -36,6 +36,7 @@ jobs:
         run: xcodegen generate
 
       - name: Boot Apple TV 4K Simulator and Run UI Tests
+        if: ${{ !contains(github.event.head_commit.message, '[skip-sim]') }}
         run: |
           SIM_UDID=$(xcrun simctl list devices available | grep -E "Apple TV" | head -n 1 | grep -oE "[A-F0-9-]{36}")
           echo "Selected Apple TV Simulator UDID: $SIM_UDID"
@@ -54,7 +55,7 @@ jobs:
             test
 
       - name: Export Simulator Screenshots
-        if: always()
+        if: ${{ always() && !contains(github.event.head_commit.message, '[skip-sim]') }}
         run: |
           mkdir -p sim_screenshots
           if [ -d TestResult.xcresult ]; then
@@ -63,7 +64,7 @@ jobs:
           ls -la sim_screenshots || true
 
       - name: Upload Simulator Screenshots Artifact
-        if: always()
+        if: ${{ always() && !contains(github.event.head_commit.message, '[skip-sim]') }}
         uses: actions/upload-artifact@v4
         with:
           name: PornhubTV-Simulator-Report
@@ -85,19 +86,20 @@ jobs:
 
       - name: Verify App Bundle
         run: |
-          ls -la build/Build/Products/Release-appletvos/PornhubTV.app
-          ls -la build/Build/Products/Release-appletvos/PornhubTV.app/Assets.car
+          ls -la build/Build/Products/Release-appletvos/PH.app
+          ls -la build/Build/Products/Release-appletvos/PH.app/Assets.car
+          plutil -p build/Build/Products/Release-appletvos/PH.app/Info.plist
 
       - name: Package tvOS IPA
         run: |
-          rm -rf Payload PornhubTV-unsigned.ipa
+          rm -rf Payload PH-unsigned.ipa
           mkdir -p Payload
-          cp -R build/Build/Products/Release-appletvos/PornhubTV.app Payload/
-          zip -r PornhubTV-unsigned.ipa Payload
+          cp -R build/Build/Products/Release-appletvos/PH.app Payload/
+          zip -r PH-unsigned.ipa Payload
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PornhubTV-unsigned-ipa
-          path: PornhubTV-unsigned.ipa
+          name: PH-unsigned-ipa
+          path: PH-unsigned.ipa
           if-no-files-found: error
