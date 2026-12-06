@@ -184,7 +184,13 @@ final class PornhubTVUITests: XCTestCase {
     }
 
     private func focusAndSelectButton(_ target: XCUIElement) {
-        let focusedQuery = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == 1"))
+        let leafPredicate = NSPredicate(
+            format: "hasFocus == 1 AND (elementType == %d OR elementType == %d OR elementType == %d)",
+            XCUIElement.ElementType.button.rawValue,
+            XCUIElement.ElementType.textField.rawValue,
+            XCUIElement.ElementType.secureTextField.rawValue
+        )
+        let focusedQuery = app.descendants(matching: .any).matching(leafPredicate)
         for _ in 0..<24 {
             if target.hasFocus {
                 remote.press(.select)
