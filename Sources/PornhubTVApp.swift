@@ -255,6 +255,7 @@ struct PHRootTabContainer: View {
     @State private var historyPath: [PHNavTarget] = []
     @State private var searchPath: [PHNavTarget] = []
     @State private var searchResetNonce = 0
+    @State private var lastTabReselectAt: Date = .distantPast
 
     @State private var activeStream: PHPlayableStream?
     @State private var isResolving = false
@@ -423,6 +424,10 @@ struct PHRootTabContainer: View {
     }
 
     private func handleTabReselect(_ tab: PHTab) {
+        let now = Date()
+        guard now.timeIntervalSince(lastTabReselectAt) > 0.35 else { return }
+        lastTabReselectAt = now
+
         if pathCount(for: tab) > 0 {
             popToRoot(tab: tab)
         } else if tab == .search {
