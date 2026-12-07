@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum PHTab: Hashable {
     case home
@@ -7,6 +8,28 @@ enum PHTab: Hashable {
     case history
     case search
     case account
+
+    var rootReturnTitle: String {
+        switch self {
+        case .home: return "Volver a Inicio"
+        case .categories: return "Volver a Categorías"
+        case .favorites: return "Volver a Favoritos"
+        case .history: return "Volver a Historial"
+        case .search: return "Volver a Buscar"
+        case .account: return "Cuenta"
+        }
+    }
+
+    var systemImageName: String {
+        switch self {
+        case .home: return "house.fill"
+        case .categories: return "square.grid.2x2.fill"
+        case .favorites: return "heart.fill"
+        case .history: return "clock.arrow.circlepath"
+        case .search: return "magnifyingglass"
+        case .account: return "person.crop.circle.fill"
+        }
+    }
 }
 
 // =========================================================================
@@ -231,16 +254,30 @@ struct PHRootTabContainer: View {
     @State private var favoritesPath: [PHNavTarget] = []
     @State private var historyPath: [PHNavTarget] = []
     @State private var searchPath: [PHNavTarget] = []
+    @State private var searchResetNonce = 0
 
     @State private var activeStream: PHPlayableStream?
     @State private var isResolving = false
     @State private var playbackError: String?
 
+    private var tabSelection: Binding<PHTab> {
+        Binding(
+            get: { selectedTab },
+            set: { newTab in
+                if newTab == selectedTab {
+                    handleTabReselect(newTab)
+                } else {
+                    selectedTab = newTab
+                }
+            }
+        )
+    }
+
     var body: some View {
         ZStack {
             PHAmbientBackground()
 
-            TabView(selection: $selectedTab) {
+            TabView(selection: tabSelection) {
                 NavigationStack(path: $homePath) {
                     PHHomeView(
                         onOpenVideo: { openVideo($0, in: .home) },
@@ -250,6 +287,7 @@ struct PHRootTabContainer: View {
                         detailView(for: target, tab: .home)
                     }
                 }
+                .background(PHTabReselectBridge { handleTabReselect(selectedTab) })
                 .tag(PHTab.home)
                 .tabItem {
                     Label("Inicio", systemImage: "house.fill")
@@ -261,6 +299,7 @@ struct PHRootTabContainer: View {
                             detailView(for: target, tab: .categories)
                         }
                 }
+                .background(PHTabReselectBridge { handleTabReselect(selectedTab) })
                 .tag(PHTab.categories)
                 .tabItem {
                     Label("Categorías", systemImage: "square.grid.2x2.fill")
@@ -276,6 +315,7 @@ struct PHRootTabContainer: View {
                         detailView(for: target, tab: .favorites)
                     }
                 }
+                .background(PHTabReselectBridge { handleTabReselect(selectedTab) })
                 .tag(PHTab.favorites)
                 .tabItem {
                     Label("Favoritos", systemImage: "heart.fill")
@@ -290,23 +330,29 @@ struct PHRootTabContainer: View {
                         detailView(for: target, tab: .history)
                     }
                 }
+                .background(PHTabReselectBridge { handleTabReselect(selectedTab) })
                 .tag(PHTab.history)
                 .tabItem {
                     Label("Historial", systemImage: "clock.arrow.circlepath")
                 }
 
                 NavigationStack(path: $searchPath) {
-                    PHSearchView(onOpenVideo: { openVideo($0, in: .search) })
-                        .navigationDestination(for: PHNavTarget.self) { target in
-                            detailView(for: target, tab: .search)
-                        }
+                    PHSearchView(
+                        onOpenVideo: { openVideo($0, in: .search) },
+                        resetTrigger: searchResetNonce
+                    )
+                    .navigationDestination(for: PHNavTarget.self) { target in
+                        detailView(for: target, tab: .search)
+                    }
                 }
+                .background(PHTabReselectBridge { handleTabReselect(selectedTab) })
                 .tag(PHTab.search)
                 .tabItem {
                     Label("Buscar", systemImage: "magnifyingglass")
                 }
 
                 PHAccountView()
+                    .background(PHTabReselectBridge { handleTabReselect(selectedTab) })
                     .tag(PHTab.account)
                     .tabItem {
                         Label(
@@ -339,15 +385,49 @@ struct PHRootTabContainer: View {
 
     @ViewBuilder
     private func detailView(for target: PHNavTarget, tab: PHTab) -> some View {
+        let canPopToRoot = pathCount(for: tab) > 1
         PHVideoDetailView(
             vkey: target.vkey,
             seedCard: target.seedCard,
+            rootTitle: canPopToRoot ? tab.rootReturnTitle : nil,
+            rootSystemImage: canPopToRoot ? tab.systemImageName : nil,
+            onPopToRoot: canPopToRoot ? { popToRoot(tab: tab) } : nil,
             onPlayStream: { stream, card in
                 PHHistoryStore.shared.record(card)
                 activeStream = stream
             },
             onOpenRelated: { openVideo($0, in: tab) }
         )
+    }
+
+    private func pathCount(for tab: PHTab) -> Int {
+        switch tab {
+        case .home: return homePath.count
+        case .categories: return categoriesPath.count
+        case .favorites: return favoritesPath.count
+        case .history: return historyPath.count
+        case .search: return searchPath.count
+        case .account: return 0
+        }
+    }
+
+    private func popToRoot(tab: PHTab) {
+        switch tab {
+        case .home: homePath = []
+        case .categories: categoriesPath = []
+        case .favorites: favoritesPath = []
+        case .history: historyPath = []
+        case .search: searchPath = []
+        case .account: break
+        }
+    }
+
+    private func handleTabReselect(_ tab: PHTab) {
+        if pathCount(for: tab) > 0 {
+            popToRoot(tab: tab)
+        } else if tab == .search {
+            searchResetNonce += 1
+        }
     }
 
     private func openVideo(_ card: PHVideoCard, in tab: PHTab) {
@@ -382,5 +462,156 @@ struct PHRootTabContainer: View {
                 playbackError = error.localizedDescription
             }
         }
+    }
+}
+
+private struct PHTabReselectBridge: UIViewControllerRepresentable {
+    let onReselect: () -> Void
+
+    func makeUIViewController(context: Context) -> PHTabBridgeViewController {
+        let vc = PHTabBridgeViewController()
+        vc.onReselect = onReselect
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: PHTabBridgeViewController, context: Context) {
+        uiViewController.onReselect = onReselect
+        uiViewController.attachIfPossible()
+    }
+}
+
+private final class PHTabBridgeViewController: UIViewController {
+    var onReselect: (() -> Void)?
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        attachIfPossible()
+    }
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        attachIfPossible()
+    }
+
+    func attachIfPossible() {
+        guard let tbc = tabBarController, let onReselect else { return }
+        PHTabBarBridgeCoordinator.install(on: tbc, onReselect: onReselect)
+    }
+}
+
+private final class PHTabBarBridgeCoordinator: NSObject, UITabBarControllerDelegate, UIGestureRecognizerDelegate {
+    private static var associatedKey: UInt8 = 0
+
+    weak var tabBarController: UITabBarController?
+    weak var originalDelegate: UITabBarControllerDelegate?
+    var onReselect: () -> Void
+    private var lastTrigger: Date = .distantPast
+
+    private init(tabBarController: UITabBarController, onReselect: @escaping () -> Void) {
+        self.tabBarController = tabBarController
+        self.onReselect = onReselect
+        super.init()
+    }
+
+    static func install(on tbc: UITabBarController, onReselect: @escaping () -> Void) {
+        if let existing = objc_getAssociatedObject(tbc, &associatedKey) as? PHTabBarBridgeCoordinator {
+            existing.onReselect = onReselect
+            if tbc.delegate !== existing {
+                existing.originalDelegate = tbc.delegate
+                tbc.delegate = existing
+            }
+            return
+        }
+
+        let coordinator = PHTabBarBridgeCoordinator(tabBarController: tbc, onReselect: onReselect)
+        if tbc.delegate !== coordinator {
+            coordinator.originalDelegate = tbc.delegate
+            tbc.delegate = coordinator
+        }
+
+        let tap = UITapGestureRecognizer(target: coordinator, action: #selector(handleSelectPress(_:)))
+        tap.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesBegan = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = coordinator
+        tbc.view.addGestureRecognizer(tap)
+
+        objc_setAssociatedObject(tbc, &associatedKey, coordinator, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    @objc private func handleSelectPress(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended, let tbc = tabBarController else { return }
+        let focusedView = (UIFocusSystem.focusSystem(for: tbc.view)?.focusedItem as? UIView)
+            ?? (tbc.view.window?.windowScene?.focusSystem?.focusedItem as? UIView)
+        guard let focusedView, Self.isFocusedInTabBar(focusedView, in: tbc) else { return }
+        triggerReselect()
+    }
+
+    private func triggerReselect() {
+        let now = Date()
+        guard now.timeIntervalSince(lastTrigger) > 0.25 else { return }
+        lastTrigger = now
+        DispatchQueue.main.async {
+            self.onReselect()
+        }
+    }
+
+    private static func isFocusedInTabBar(_ focusedView: UIView, in tbc: UITabBarController) -> Bool {
+        if focusedView.isDescendant(of: tbc.tabBar) {
+            return true
+        }
+        var cursor: UIView? = focusedView
+        while let view = cursor {
+            let className = NSStringFromClass(type(of: view))
+            if className.contains("TabBar") || className.contains("_UITab") {
+                return true
+            }
+            if view === tbc.view { break }
+            cursor = view.superview
+        }
+        if let selectedView = tbc.selectedViewController?.view,
+           focusedView.isDescendant(of: tbc.view),
+           !focusedView.isDescendant(of: selectedView) {
+            return true
+        }
+        return false
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+
+    func tabBarController(
+        _ tabBarController: UITabBarController,
+        shouldSelect viewController: UIViewController
+    ) -> Bool {
+        let allowed = originalDelegate?.tabBarController?(tabBarController, shouldSelect: viewController) ?? true
+        if allowed && viewController === tabBarController.selectedViewController {
+            triggerReselect()
+        }
+        return allowed
+    }
+
+    func tabBarController(
+        _ tabBarController: UITabBarController,
+        didSelect viewController: UIViewController
+    ) {
+        originalDelegate?.tabBarController?(tabBarController, didSelect: viewController)
+    }
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        if super.responds(to: aSelector) { return true }
+        return originalDelegate?.responds(to: aSelector) ?? false
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if let originalDelegate, originalDelegate.responds(to: aSelector) {
+            return originalDelegate
+        }
+        return super.forwardingTarget(for: aSelector)
     }
 }

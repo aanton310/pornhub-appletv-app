@@ -39,6 +39,18 @@ final class PornhubTVUITests: XCTestCase {
         sleep(4)
         attachScreenshot(named: "01_Inicio")
 
+        // 1b. Navigate 2 levels deep from Inicio -> tap Inicio tab -> verify immediate pop-to-root
+        let heroDetailsButton = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Detalles y relacionados")).firstMatch
+        XCTAssertTrue(heroDetailsButton.exists, "Home hero details button missing")
+        focusAndSelectButton(heroDetailsButton)
+        let homeRelated = app.buttons["detail_related_card"].firstMatch
+        XCTAssertTrue(homeRelated.waitForExistence(timeout: 20), "Related videos missing in Inicio detail")
+        focusFirstMatchingButton(identifier: "detail_related_card")
+        let homeRootBtn = app.buttons["detail_root_button"].firstMatch
+        XCTAssertTrue(homeRootBtn.waitForExistence(timeout: 15), "Root return button missing on 2nd video from Inicio")
+        moveToTabBarAndSelect(tabTitle: "Inicio")
+        XCTAssertTrue(playHeroButton.waitForExistence(timeout: 10), "Tapping Inicio tab did not return to Inicio root")
+
         // 2. Categorías: verify category thumbnails load
         moveToTabBarAndSelect(tabTitle: "Categorías")
         sleep(4)
@@ -131,9 +143,15 @@ final class PornhubTVUITests: XCTestCase {
         remote.press(.select)
         sleep(1)
 
-        // Navigate back using Menu and check Favoritos tab
-        remote.press(.menu)
-        XCTAssertTrue(resultsHeader.waitForExistence(timeout: 10), "Menu button did not return to Buscar results")
+        // 7b. Navigate to related video in Buscar -> tap Buscar tab -> return to results -> tap Buscar again -> return to search home
+        XCTAssertTrue(app.buttons["detail_related_card"].firstMatch.waitForExistence(timeout: 10), "Related video card missing in Buscar detail")
+        focusFirstMatchingButton(identifier: "detail_related_card")
+        let searchRootBtn = app.buttons["detail_root_button"].firstMatch
+        XCTAssertTrue(searchRootBtn.waitForExistence(timeout: 15), "Root return button missing on 2nd video from Buscar")
+        moveToTabBarAndSelect(tabTitle: "Buscar")
+        XCTAssertTrue(resultsHeader.waitForExistence(timeout: 10), "Tapping Buscar tab did not return to Buscar root")
+        moveToTabBarAndSelect(tabTitle: "Buscar")
+        XCTAssertTrue(app.buttons["quick_term_Latina"].waitForExistence(timeout: 10), "Second tap on Buscar did not reset to Buscar landing")
 
         moveToTabBarAndSelect(tabTitle: "Favoritos")
         let favCountHeader = app.staticTexts["Favoritos (1)"].firstMatch
@@ -164,6 +182,19 @@ final class PornhubTVUITests: XCTestCase {
             remote.press(.left)
             usleep(220_000)
         }
+    }
+
+    private func focusFirstMatchingButton(identifier: String) {
+        let focused = app.buttons.matching(NSPredicate(format: "identifier == %@ AND hasFocus == 1", identifier)).firstMatch
+        for _ in 0..<8 {
+            if focused.exists {
+                remote.press(.select)
+                return
+            }
+            remote.press(.down)
+            usleep(280_000)
+        }
+        XCTFail("Could not focus button '\(identifier)'")
     }
 
     private func focusAndSelectButton(_ target: XCUIElement) {

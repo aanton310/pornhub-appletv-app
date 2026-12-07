@@ -182,6 +182,7 @@ struct PHCategoriesView: View {
 
 struct PHSearchView: View {
     let onOpenVideo: (PHVideoCard) -> Void
+    var resetTrigger: Int = 0
 
     @ObservedObject private var history = PHHistoryStore.shared
     @ObservedObject private var favorites = PHFavoritesStore.shared
@@ -348,6 +349,9 @@ struct PHSearchView: View {
             } else if trimmed.count >= 2 {
                 triggerSearch(immediate: false)
             }
+        }
+        .onChange(of: resetTrigger) { _, _ in
+            clearSearch()
         }
         .task {
             if suggestions.isEmpty {

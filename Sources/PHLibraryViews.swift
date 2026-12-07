@@ -271,6 +271,9 @@ struct PHVideoDetailView: View {
 
     let vkey: String
     let seedCard: PHVideoCard?
+    var rootTitle: String? = nil
+    var rootSystemImage: String? = nil
+    var onPopToRoot: (() -> Void)? = nil
     let onPlayStream: (PHPlayableStream, PHVideoCard) -> Void
     let onOpenRelated: (PHVideoCard) -> Void
 
@@ -333,6 +336,16 @@ struct PHVideoDetailView: View {
             }
             .buttonStyle(.bordered)
             .accessibilityIdentifier("detail_back_button")
+
+            if let rootTitle, let onPopToRoot {
+                Button {
+                    onPopToRoot()
+                } label: {
+                    Label(rootTitle, systemImage: rootSystemImage ?? "arrow.uturn.left")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("detail_root_button")
+            }
 
             Spacer()
         }
@@ -451,6 +464,7 @@ struct PHVideoDetailView: View {
                             )
                         }
                         .buttonStyle(.card)
+                        .accessibilityIdentifier("detail_related_card")
                     }
                 }
                 .padding(.vertical, 22)
