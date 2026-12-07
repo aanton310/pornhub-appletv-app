@@ -143,15 +143,14 @@ final class PornhubTVUITests: XCTestCase {
         remote.press(.select)
         sleep(1)
 
-        // 7b. Navigate to related video in Buscar -> tap Buscar tab -> return to results -> tap Buscar again -> return to search home
+        // 7b. Navigate to related video in Buscar -> tap Buscar tab -> return to Buscar landing/root
         XCTAssertTrue(app.buttons["detail_related_card"].firstMatch.waitForExistence(timeout: 10), "Related video card missing in Buscar detail")
         focusFirstMatchingButton(identifier: "detail_related_card")
         let searchRootBtn = app.buttons["detail_root_button"].firstMatch
         XCTAssertTrue(searchRootBtn.waitForExistence(timeout: 15), "Root return button missing on 2nd video from Buscar")
         moveToTabBarAndSelect(tabTitle: "Buscar")
-        XCTAssertTrue(resultsHeader.waitForExistence(timeout: 10), "Tapping Buscar tab did not return to Buscar root")
-        moveToTabBarAndSelect(tabTitle: "Buscar")
-        XCTAssertTrue(app.buttons["quick_term_Latina"].waitForExistence(timeout: 10), "Second tap on Buscar did not reset to Buscar landing")
+        XCTAssertTrue(app.buttons["quick_term_Latina"].waitForExistence(timeout: 10), "Tapping Buscar tab did not return to Buscar landing")
+        XCTAssertFalse(app.buttons["detail_back_button"].exists, "Detail view stayed on stack after tapping Buscar tab")
 
         moveToTabBarAndSelect(tabTitle: "Favoritos")
         let favCountHeader = app.staticTexts["Favoritos (1)"].firstMatch
