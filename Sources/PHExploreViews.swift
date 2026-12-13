@@ -64,32 +64,39 @@ struct PHCategoriesView: View {
                         .padding(.horizontal, 60)
                         .padding(.top, 60)
                 } else {
-                    LazyVGrid(columns: columns, spacing: 44) {
-                        ForEach(items) { video in
-                            let isFav = favorites.contains(vkey: video.vkey)
-                            Button {
-                                onOpenVideo(video)
-                            } label: {
-                                PHVideoTile(
-                                    video: video,
-                                    watched: history.isWatched(vkey: video.vkey),
-                                    isFavorite: isFav
-                                )
-                            }
-                            .buttonStyle(.card)
-                            .id(video.vkey)
-                            .focused($focusedItemID, equals: video.vkey)
-                            .contextMenu {
-                                Button {
-                                    favorites.toggle(video)
-                                } label: {
-                                    Label(isFav ? "Quitar de Favoritos" : "Añadir a Favoritos", systemImage: isFav ? "heart.slash" : "heart.fill")
+                    let rows = stride(from: 0, to: items.count, by: 4).map {
+                        Array(items[$0..<min($0 + 4, items.count)])
+                    }
+                    LazyVStack(alignment: .leading, spacing: 44) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, rowItems in
+                            HStack(spacing: 36) {
+                                ForEach(rowItems) { video in
+                                    let isFav = favorites.contains(vkey: video.vkey)
+                                    Button {
+                                        onOpenVideo(video)
+                                    } label: {
+                                        PHVideoTile(
+                                            video: video,
+                                            watched: history.isWatched(vkey: video.vkey),
+                                            isFavorite: isFav
+                                        )
+                                    }
+                                    .buttonStyle(.card)
+                                    .id(video.vkey)
+                                    .focused($focusedItemID, equals: video.vkey)
+                                    .contextMenu {
+                                        Button {
+                                            favorites.toggle(video)
+                                        } label: {
+                                            Label(isFav ? "Quitar de Favoritos" : "Añadir a Favoritos", systemImage: isFav ? "heart.slash" : "heart.fill")
+                                        }
+                                    }
                                 }
+                                Spacer(minLength: 0)
                             }
                         }
                     }
                     .padding(.horizontal, 60)
-                    .focusSection()
 
                     HStack {
                         Spacer()
@@ -98,20 +105,26 @@ struct PHCategoriesView: View {
                             Task { await loadMore() }
                         } label: {
                             HStack(spacing: 12) {
-                                if isLoading {
-                                    ProgressView()
-                                } else {
-                                    Image(systemName: "plus.circle")
+                                ZStack {
+                                    if isLoading {
+                                        ProgressView()
+                                    } else {
+                                        Image(systemName: "plus.circle")
+                                    }
                                 }
+                                .frame(width: 28, height: 28)
                                 Text(isLoading ? "Cargando página \(page + 1)…" : "Cargar más (Pág. \(page + 1))")
                             }
+                            .frame(minWidth: 460)
                         }
                         .buttonStyle(.borderedProminent)
                         .id("cat_load_more")
                         .focused($focusedItemID, equals: "cat_load_more")
                         Spacer()
                     }
+                    .frame(maxWidth: .infinity)
                     .padding(.top, 16)
+                    .focusSection()
                 }
             }
             .padding(.top, 52)
@@ -329,33 +342,40 @@ struct PHSearchView: View {
                     }
                     .padding(.horizontal, 60)
 
-                    LazyVGrid(columns: columns, spacing: 44) {
-                        ForEach(results) { video in
-                            let isFav = favorites.contains(vkey: video.vkey)
-                            Button {
-                                onOpenVideo(video)
-                            } label: {
-                                PHVideoTile(
-                                    video: video,
-                                    watched: history.isWatched(vkey: video.vkey),
-                                    isFavorite: isFav
-                                )
-                            }
-                            .buttonStyle(.card)
-                            .id(video.vkey)
-                            .focused($focusedItemID, equals: video.vkey)
-                            .accessibilityIdentifier("search_result_card")
-                            .contextMenu {
-                                Button {
-                                    favorites.toggle(video)
-                                } label: {
-                                    Label(isFav ? "Quitar de Favoritos" : "Añadir a Favoritos", systemImage: isFav ? "heart.slash" : "heart.fill")
+                    let rows = stride(from: 0, to: results.count, by: 4).map {
+                        Array(results[$0..<min($0 + 4, results.count)])
+                    }
+                    LazyVStack(alignment: .leading, spacing: 44) {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, rowItems in
+                            HStack(spacing: 36) {
+                                ForEach(rowItems) { video in
+                                    let isFav = favorites.contains(vkey: video.vkey)
+                                    Button {
+                                        onOpenVideo(video)
+                                    } label: {
+                                        PHVideoTile(
+                                            video: video,
+                                            watched: history.isWatched(vkey: video.vkey),
+                                            isFavorite: isFav
+                                        )
+                                    }
+                                    .buttonStyle(.card)
+                                    .id(video.vkey)
+                                    .focused($focusedItemID, equals: video.vkey)
+                                    .accessibilityIdentifier("search_result_card")
+                                    .contextMenu {
+                                        Button {
+                                            favorites.toggle(video)
+                                        } label: {
+                                            Label(isFav ? "Quitar de Favoritos" : "Añadir a Favoritos", systemImage: isFav ? "heart.slash" : "heart.fill")
+                                        }
+                                    }
                                 }
+                                Spacer(minLength: 0)
                             }
                         }
                     }
                     .padding(.horizontal, 60)
-                    .focusSection()
 
                     if hasMorePages {
                         HStack {
@@ -365,20 +385,26 @@ struct PHSearchView: View {
                                 Task { await loadMore() }
                             } label: {
                                 HStack(spacing: 12) {
-                                    if isLoadingMore {
-                                        ProgressView()
-                                    } else {
-                                        Image(systemName: "plus.circle")
+                                    ZStack {
+                                        if isLoadingMore {
+                                            ProgressView()
+                                        } else {
+                                            Image(systemName: "plus.circle")
+                                        }
                                     }
+                                    .frame(width: 28, height: 28)
                                     Text(isLoadingMore ? "Cargando página \(page + 1)…" : "Cargar más (Pág. \(page + 1))")
                                 }
+                                .frame(minWidth: 460)
                             }
                             .buttonStyle(.borderedProminent)
                             .id("search_load_more")
                             .focused($focusedItemID, equals: "search_load_more")
                             Spacer()
                         }
+                        .frame(maxWidth: .infinity)
                         .padding(.top, 16)
+                        .focusSection()
                     }
                 }
             }
