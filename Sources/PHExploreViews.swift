@@ -13,12 +13,15 @@ struct PHCategoriesView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var activeTask: Task<Void, Never>?
+    @State private var pendingFocusID: String?
+    @FocusState private var focusedItemID: String?
 
     private let columns = [
         GridItem(.adaptive(minimum: 340, maximum: 380), spacing: 36)
     ]
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack(spacing: 16) {
@@ -91,6 +94,8 @@ struct PHCategoriesView: View {
                                 )
                             }
                             .buttonStyle(.card)
+                            .id(video.vkey)
+                            .focused($focusedItemID, equals: video.vkey)
                             .contextMenu {
                                 Button {
                                     favorites.toggle(video)
@@ -101,29 +106,48 @@ struct PHCategoriesView: View {
                         }
                     }
                     .padding(.horizontal, 60)
+                    .focusSection()
 
                     HStack {
                         Spacer()
                         Button {
+                            guard !isLoading else { return }
                             Task { await loadMore() }
                         } label: {
-                            if isLoading {
-                                ProgressView()
-                            } else {
-                                Label("Cargar más (Pág. \(page + 1))", systemImage: "plus.circle")
+                            HStack(spacing: 12) {
+                                if isLoading {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: "plus.circle")
+                                }
+                                Text(isLoading ? "Cargando página \(page + 1)…" : "Cargar más (Pág. \(page + 1))")
                             }
                         }
                         .buttonStyle(.borderedProminent)
-                        .disabled(isLoading)
+                        .id("cat_load_more")
+                        .focused($focusedItemID, equals: "cat_load_more")
                         Spacer()
                     }
                     .padding(.top, 16)
+                    .focusSection()
                 }
             }
             .padding(.top, 52)
             .padding(.bottom, 90)
         }
         .scrollClipDisabled()
+        }
+        .onChange(of: pendingFocusID) { _, targetID in
+            guard let targetID else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(90))
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(targetID, anchor: .center)
+                }
+                focusedItemID = targetID
+                pendingFocusID = nil
+            }
+        }
         .task {
             if categories.isEmpty {
                 categories = (try? await PHClient.shared.fetchCategories()) ?? []
@@ -171,8 +195,10 @@ struct PHCategoriesView: View {
         do {
             let loaded = try await PHClient.shared.fetchFeed(path: selectedCategory?.path ?? "/video", page: nextPage)
             let existing = Set(items.map(\.vkey))
-            items.append(contentsOf: loaded.filter { !existing.contains($0.vkey) })
+            let newItems = loaded.filter { !existing.contains($0.vkey) }
+            items.append(contentsOf: newItems)
             page = nextPage
+            pendingFocusID = newItems.first?.vkey ?? items.last?.vkey
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -194,11 +220,14 @@ struct PHSearchView: View {
     @State private var suggestions: [PHVideoCard] = []
     @State private var results: [PHVideoCard] = []
     @State private var page = 1
+    @State private var hasMorePages = true
     @State private var isSearching = false
     @State private var isLoadingMore = false
     @State private var didSearch = false
     @State private var errorMessage: String?
     @State private var searchTask: Task<Void, Never>?
+    @State private var pendingFocusID: String?
+    @FocusState private var focusedItemID: String?
 
     private let quickTerms = ["Latina", "Amateur", "MILF", "POV", "Anal", "Hentai", "Lesbianas", "4K"]
 
@@ -215,6 +244,7 @@ struct PHSearchView: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -304,6 +334,8 @@ struct PHSearchView: View {
                                 )
                             }
                             .buttonStyle(.card)
+                            .id(video.vkey)
+                            .focused($focusedItemID, equals: video.vkey)
                             .accessibilityIdentifier("search_result_card")
                             .contextMenu {
                                 Button {
@@ -315,29 +347,50 @@ struct PHSearchView: View {
                         }
                     }
                     .padding(.horizontal, 60)
+                    .focusSection()
 
-                    HStack {
-                        Spacer()
-                        Button {
-                            Task { await loadMore() }
-                        } label: {
-                            if isLoadingMore {
-                                ProgressView()
-                            } else {
-                                Label("Cargar más (Pág. \(page + 1))", systemImage: "plus.circle")
+                    if hasMorePages {
+                        HStack {
+                            Spacer()
+                            Button {
+                                guard !isLoadingMore else { return }
+                                Task { await loadMore() }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    if isLoadingMore {
+                                        ProgressView()
+                                    } else {
+                                        Image(systemName: "plus.circle")
+                                    }
+                                    Text(isLoadingMore ? "Cargando página \(page + 1)…" : "Cargar más (Pág. \(page + 1))")
+                                }
                             }
+                            .buttonStyle(.borderedProminent)
+                            .id("search_load_more")
+                            .focused($focusedItemID, equals: "search_load_more")
+                            Spacer()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(isLoadingMore)
-                        Spacer()
+                        .padding(.top, 16)
+                        .focusSection()
                     }
-                    .padding(.top, 16)
                 }
             }
             .padding(.top, 24)
             .padding(.bottom, 90)
         }
         .scrollClipDisabled()
+        }
+        .onChange(of: pendingFocusID) { _, targetID in
+            guard let targetID else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(90))
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    proxy.scrollTo(targetID, anchor: .center)
+                }
+                focusedItemID = targetID
+                pendingFocusID = nil
+            }
+        }
         .searchable(text: $query, prompt: "Buscar videos en Pornhub")
         .onSubmit(of: .search) {
             triggerSearch(immediate: true)
@@ -495,6 +548,7 @@ struct PHSearchView: View {
             let loaded = try await PHClient.shared.search(query: trimmed, order: sortOrder, page: 1)
             guard !Task.isCancelled else { return }
             results = loaded
+            hasMorePages = !loaded.isEmpty
             saveRecentQuery(trimmed)
         } catch is CancellationError {
             return
@@ -508,14 +562,17 @@ struct PHSearchView: View {
     }
 
     private func loadMore() async {
-        guard !isLoadingMore, !activeQuery.isEmpty else { return }
+        guard !isLoadingMore, hasMorePages, !activeQuery.isEmpty else { return }
         isLoadingMore = true
         let nextPage = page + 1
         do {
             let loaded = try await PHClient.shared.search(query: activeQuery, order: sortOrder, page: nextPage)
             let existing = Set(results.map(\.vkey))
-            results.append(contentsOf: loaded.filter { !existing.contains($0.vkey) })
+            let newItems = loaded.filter { !existing.contains($0.vkey) }
+            results.append(contentsOf: newItems)
             page = nextPage
+            hasMorePages = !newItems.isEmpty
+            pendingFocusID = newItems.first?.vkey ?? results.last?.vkey
         } catch {
             errorMessage = error.localizedDescription
         }
