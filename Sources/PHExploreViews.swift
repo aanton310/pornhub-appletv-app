@@ -38,24 +38,7 @@ struct PHCategoriesView: View {
                 }
                 .padding(.horizontal, 60)
 
-                if !categories.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(categories) { cat in
-                                Button(cat.name) {
-                                    selectedCategory = cat
-                                    triggerLoad()
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(selectedCategory?.id == cat.id ? Color.accentColor : Color.white.opacity(0.14))
-                            }
-                        }
-                        .padding(.horizontal, 60)
-                        .padding(.vertical, 8)
-                    }
-                    .scrollClipDisabled()
-                    .focusSection()
-                }
+                categoriesChipsBar
 
                 if isLoading && items.isEmpty {
                     VStack(spacing: 16) {
@@ -136,7 +119,6 @@ struct PHCategoriesView: View {
             .padding(.bottom, 90)
         }
         .scrollClipDisabled()
-        }
         .onChange(of: pendingFocusID) { _, targetID in
             guard let targetID else { return }
             Task { @MainActor in
@@ -148,6 +130,7 @@ struct PHCategoriesView: View {
                 pendingFocusID = nil
             }
         }
+        }
         .task {
             if categories.isEmpty {
                 categories = (try? await PHClient.shared.fetchCategories()) ?? []
@@ -158,6 +141,28 @@ struct PHCategoriesView: View {
             if items.isEmpty {
                 await reload()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var categoriesChipsBar: some View {
+        if !categories.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(categories) { cat in
+                        Button(cat.name) {
+                            selectedCategory = cat
+                            triggerLoad()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(selectedCategory?.id == cat.id ? Color.accentColor : Color.white.opacity(0.14))
+                    }
+                }
+                .padding(.horizontal, 60)
+                .padding(.vertical, 8)
+            }
+            .scrollClipDisabled()
+            .focusSection()
         }
     }
 
@@ -379,7 +384,6 @@ struct PHSearchView: View {
             .padding(.bottom, 90)
         }
         .scrollClipDisabled()
-        }
         .onChange(of: pendingFocusID) { _, targetID in
             guard let targetID else { return }
             Task { @MainActor in
@@ -390,6 +394,7 @@ struct PHSearchView: View {
                 focusedItemID = targetID
                 pendingFocusID = nil
             }
+        }
         }
         .searchable(text: $query, prompt: "Buscar videos en Pornhub")
         .onSubmit(of: .search) {
