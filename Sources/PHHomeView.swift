@@ -22,7 +22,7 @@ struct PHHomeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 44) {
+            VStack(alignment: .leading, spacing: 44) {
                 if isLoading && trending.isEmpty && recent.isEmpty {
                     VStack(spacing: 22) {
                         Image("PornhubLogo")
@@ -260,10 +260,10 @@ struct PHHomeView: View {
                 isHD: true
             )
         }
-        return videoShelf(title: "Continuar viendo", systemImage: "clock.arrow.circlepath", items: cards)
+        return videoShelf(title: "Continuar viendo", systemImage: "clock.arrow.circlepath", items: cards, allowRemoveFromHistory: true)
     }
 
-    private func videoShelf(title: String, systemImage: String, items: [PHVideoCard]) -> some View {
+    private func videoShelf(title: String, systemImage: String, items: [PHVideoCard], allowRemoveFromHistory: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader(title, systemImage: systemImage, count: items.count)
 
@@ -291,6 +291,13 @@ struct PHHomeView: View {
                                 favorites.toggle(video)
                             } label: {
                                 Label(isFav ? "Quitar de Favoritos" : "Añadir a Favoritos", systemImage: isFav ? "heart.slash" : "heart.fill")
+                            }
+                            if allowRemoveFromHistory, let entry = history.entries.first(where: { $0.vkey == video.vkey }) {
+                                Button(role: .destructive) {
+                                    history.remove(entry)
+                                } label: {
+                                    Label("Quitar de Continuar viendo", systemImage: "trash")
+                                }
                             }
                         }
                     }

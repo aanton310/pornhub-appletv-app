@@ -362,5 +362,8 @@ struct PHFullScreenPlayerView: View {
                 }
             }
         }
+        .onExitCommand {
+            dismiss()
+        }
     }
 }

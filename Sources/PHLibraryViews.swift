@@ -273,6 +273,7 @@ struct PHVideoDetailView: View {
     let seedCard: PHVideoCard?
     var rootTitle: String? = nil
     var rootSystemImage: String? = nil
+    var isPlayerPresented: Bool = false
     var onPopToRoot: (() -> Void)? = nil
     let onPlayStream: (PHPlayableStream, PHVideoCard) -> Void
     let onOpenRelated: (PHVideoCard) -> Void
@@ -324,6 +325,15 @@ struct PHVideoDetailView: View {
         }
         .task(id: vkey) {
             await loadDetail()
+        }
+        .onChange(of: isPlayerPresented) { _, presented in
+            if !presented {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    if focusedControl == nil {
+                        focusedControl = .play
+                    }
+                }
+            }
         }
     }
 

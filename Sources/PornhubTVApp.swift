@@ -392,6 +392,7 @@ struct PHRootTabContainer: View {
             seedCard: target.seedCard,
             rootTitle: canPopToRoot ? tab.rootReturnTitle : nil,
             rootSystemImage: canPopToRoot ? tab.systemImageName : nil,
+            isPlayerPresented: activeStream != nil,
             onPopToRoot: canPopToRoot ? { popToRoot(tab: tab) } : nil,
             onPlayStream: { stream, card in
                 PHHistoryStore.shared.record(card)
